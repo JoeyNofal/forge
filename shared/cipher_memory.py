@@ -1,5 +1,8 @@
 """
 CIPHER's permanent memory. Local ChromaDB, one collection.
+Embedding logic itself now lives in shared/ollama_embeddings.py, shared
+with NEXUS's memory (Lesson #9 — merged before it could spread to 9
+duplicate copies).
 
 Fixes Lesson #3 directly: only categories in
 shared.memory_context.MEMORY_WORTHY_CATEGORIES ever get saved. The old
@@ -16,56 +19,12 @@ import uuid
 from datetime import datetime
 
 import chromadb
-from chromadb import Documents, EmbeddingFunction, Embeddings
-import requests
 
 from shared.memory_context import is_memory_worthy
+from shared.ollama_embeddings import OllamaEmbeddingFunction, MAX_MEMORY_CONTENT_CHARS
 
 # D:\Projects\forge\memory\cipher on Youssef's machine.
 CIPHER_MEMORY_PATH = os.getenv("CIPHER_MEMORY_PATH", r"D:\Projects\forge\memory\cipher")
-
-# Embeddings run through Ollama (already installed/used for local chat
-# models) instead of ChromaDB's default — keeps memory fully under the
-# one local runtime, no separate model-download mechanism (Decision,
-# Session 4: option 2 — local-first over convenience).
-OLLAMA_EMBED_URL = os.getenv("OLLAMA_EMBED_URL", "http://localhost:11434/api/embeddings")
-OLLAMA_EMBED_MODEL = os.getenv("OLLAMA_EMBED_MODEL", "nomic-embed-text")
-
-# Memory items are meant to be short, standalone facts (per CIPHER's own
-# prompt instructions) — this also protects against nomic-embed-text's
-# context limit, which a raw ~50,000-char save blew straight past
-# (found in L5 testing, Session 4: Ollama returned a 500 rather than a
-# usable error).
-MAX_MEMORY_CONTENT_CHARS = 2000
-
-
-class OllamaEmbeddingFunction(EmbeddingFunction):
-    """Embeds text via a local Ollama server. Requires `ollama pull nomic-embed-text` once."""
-
-    def __call__(self, input: Documents) -> Embeddings:
-        embeddings = []
-        for text in input:
-            try:
-                response = requests.post(
-                    OLLAMA_EMBED_URL,
-                    json={"model": OLLAMA_EMBED_MODEL, "prompt": text},
-                    timeout=30,
-                )
-                response.raise_for_status()
-            except requests.exceptions.ConnectionError as e:
-                raise RuntimeError(
-                    "CIPHER's memory needs Ollama running locally to create embeddings "
-                    f"(tried {OLLAMA_EMBED_URL}). Start Ollama and make sure "
-                    f"`ollama pull {OLLAMA_EMBED_MODEL}` has been run."
-                ) from e
-            except requests.exceptions.HTTPError as e:
-                raise RuntimeError(
-                    f"Ollama rejected an embedding request ({e}). This usually means "
-                    f"the content was too long — keep memory content under "
-                    f"{MAX_MEMORY_CONTENT_CHARS} characters."
-                ) from e
-            embeddings.append(response.json()["embedding"])
-        return embeddings
 
 
 _client = None

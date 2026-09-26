@@ -17,6 +17,7 @@ def check(name, cond, detail=""):
     print(f"[{status}] {name}" + (f" - {detail}" if detail else ""))
 
 from shared import cipher_memory
+from shared import ollama_embeddings
 from agents.cipher import chat
 
 print("=== L4 SUSTAINED / CONCURRENCY ===\n")
@@ -100,8 +101,11 @@ except Exception as e:
     check("malformed lines skipped, uppercase category still normalized and accepted", False, f"raised {type(e).__name__}: {e}")
 
 print("\n--- Test 10: Ollama unreachable fails loudly, not silently ---")
-original_url = cipher_memory.OLLAMA_EMBED_URL
-cipher_memory.OLLAMA_EMBED_URL = "http://localhost:1/api/embeddings"  # nothing listens here
+# OLLAMA_EMBED_URL now lives in shared/ollama_embeddings.py (extracted
+# so NEXUS's memory could share it, Lesson #9) - patch it there, not on
+# cipher_memory, which no longer defines this name at all.
+original_url = ollama_embeddings.OLLAMA_EMBED_URL
+ollama_embeddings.OLLAMA_EMBED_URL = "http://localhost:1/api/embeddings"  # nothing listens here
 try:
     cipher_memory.save_memory("decision", "this should fail to embed")
     check("unreachable Ollama raises a clear error instead of saving silently", False, "no exception was raised")
@@ -112,7 +116,7 @@ except Exception as e:
     check("unreachable Ollama raises the clear RuntimeError we wrote (Lesson #12: fail loudly)",
           False, f"raised the wrong exception type instead: {type(e).__name__}: {e}")
 finally:
-    cipher_memory.OLLAMA_EMBED_URL = original_url
+    ollama_embeddings.OLLAMA_EMBED_URL = original_url
 
 print("\n=== SUMMARY ===")
 passed = sum(1 for s, _, _ in results if s == "PASS")
