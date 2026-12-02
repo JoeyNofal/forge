@@ -69,9 +69,9 @@ function linkTransfers(data) {
     const key = [a.accountId, b.accountId].sort().join('-');
     summary[key] = (summary[key] || 0) + 1;
   }
-  const unpaired = {};
-  els.forEach((x, k) => { if (!used.has(k)) unpaired[x.t.accountId] = (unpaired[x.t.accountId] || 0) + 1; });
-  return { data: nd, pairs: chosen.length, summary, unpaired, ambiguous };
+  const unpaired = {}, unpairedRows = [];
+  els.forEach((x, k) => { if (!used.has(k)) { unpaired[x.t.accountId] = (unpaired[x.t.accountId] || 0) + 1; unpairedRows.push(x.t); } });
+  return { data: nd, pairs: chosen.length, summary, unpaired, unpairedRows, ambiguous };
 }
 
 module.exports = { linkTransfers, hint, WINDOW };

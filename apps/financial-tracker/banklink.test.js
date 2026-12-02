@@ -104,6 +104,7 @@ r = run([T.toFlex('2026-11-01', 24000), T.flexIn('2026-11-02', 24000), T.flexIn(
 check('one money-out row and two possible deposits: one is linked, one is reported unpaired', r.pairs === 1 && r.unpaired.flex === 1 && r.data.transactions[1].linkedId === r.data.transactions[0].id);
 r = run([T.vaultCard('2026-11-02', 100), T.toFlex('2026-11-04', 200), T.ccPay('2026-11-02', 100), T.flexIn('2026-11-05', 200), T.fromSofi('2026-11-06', 300)]);
 check('the summary counts each kind and the unpaired rows per account', r.pairs === 2 && r.summary['cc-vault'] === 1 && r.summary['flex-vault'] === 1 && r.unpaired.vault === 1);
+check('the unpaired rows themselves are returned, matching the counts', r.unpairedRows.length === 1 && r.unpairedRows[0].accountId === 'vault' && r.unpairedRows[0].amountCents === 300 && r.unpairedRows.length === Object.values(r.unpaired).reduce((a, b) => a + b, 0));
 check('a data file with linked entries still validates (halves cancel)', (() => { const d = { accounts: [['vault', 'bank', 'vault'], ['flex', 'bank', 'flex'], ['funds', 'savings', 'funds']].map(([id, kind, role]) => ({ id, kind, role, openingCents: 0, openingDate: '2026-01-01' })), transactions: [T.toFlex('2026-11-04', 41000), T.flexIn('2026-11-04', 41000)] }; return L.validate(K.linkTransfers(d).data).length === 0; })());
 
 // ---------- L3 purity and junk ----------

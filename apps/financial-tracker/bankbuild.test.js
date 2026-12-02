@@ -99,6 +99,8 @@ check('preview links the card payment to its VAULT row and the proof still passe
 check('linked entries are in the data the proof checked', pl.data.transactions.filter((t) => t.type === 'transfer' && t.source === 'bank').length === 2 && L.validate(pl.data).length === 0);
 w('freedom.csv', 'Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n11/22/2026,11/22/2026,Payment Thank You-Mobile,,Payment,30.00,\n11/20/2026,11/21/2026,SHOP ONE,Food & Drink,Sale,-30.00,\n');
 
+check('the unpaired list shows the rows with date, amount and text', /--- transfer-looking rows with no partner:/.test(D.renderUnpaired(pl)) && D.renderUnpaired({ error: 'x' }) === '');
+
 // ---------- L4 size ----------
 const chain = []; { let b = 0; const arr = []; for (let i = 0; i < 5000; i++) arr.push({ m: 1 + Math.floor(i / 420), d: 1 + (i % 28) }); arr.sort((x, y) => x.m - y.m || x.d - y.d); arr.forEach((x, i) => { b += 100; chain.push('DEBIT,' + String(x.m).padStart(2, '0') + '/' + String(x.d).padStart(2, '0') + '/2026,"ROW ' + i + '",1.00,X,' + (b / 100).toFixed(2) + ',,'); }); }
 w('vault.csv', 'Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\n' + chain.reverse().join('\n') + '\n');
@@ -116,6 +118,10 @@ check('CLI prints the proof, counts and amounts, and NO descriptions', o.status 
 check('CLI leaves every file exactly as it was', hashAll() === h0);
 o = cli([tf, tmp, '--owed', 'freedom=0', '--owed', 'savor=-0.74']);
 check('CLI shows the starting amounts, with a minus for a credit', o.status === 0 && /vault \(vault\):.*starts \$850\.00 on 2026-11-26/.test(o.stdout) && /savor \(cc2\):.*starts owing -\$0\.74 on 2026-11-20/.test(o.stdout));
+o = cli([tf, tmp, '--owed', 'freedom=0', '--owed', 'savor=0', '--unpaired']);
+check('CLI --unpaired lists the two card-payment rows that found no partner', o.status === 0 && /--- transfer-looking rows with no partner:/.test(o.stdout) && /vault  2026-11-26  -\$50\.00  Payment to Chase card ending in 1111/.test(o.stdout) && /cc  2026-11-22  \$30\.00  Payment Thank You-Mobile/.test(o.stdout));
+o = cli([tf, tmp, '--owed', 'freedom=0', '--owed', 'savor=0']);
+check('without --unpaired the list is not printed', !/--- transfer-looking rows/.test(o.stdout));
 o = cli([tf, tmp]);
 check('CLI without --owed says what to add (exit 1)', o.status === 1 && /add --owed freedom=/.test(o.stdout));
 o = cli([tf, tmp, '--owed', 'freedom=abc']);

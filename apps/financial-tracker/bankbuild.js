@@ -121,7 +121,14 @@ function render(p) {
   return L2.join('\n');
 }
 
-module.exports = { cleanDescription, loadInputs, rebuild, prove, preview, render, PLAN };
+// The transfer-looking rows that found no partner (date, amount, account, tidied bank text).
+function renderUnpaired(p) {
+  if (p.error) return '';
+  const rows = p.link.unpairedRows.slice().sort((a, b) => (a.accountId < b.accountId ? -1 : a.accountId > b.accountId ? 1 : a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return ['--- transfer-looking rows with no partner:'].concat(rows.map((t) => '  ' + t.accountId + '  ' + t.date + '  ' + money(t.amountCents) + '  ' + t.description)).join('\n');
+}
+
+module.exports = { cleanDescription, loadInputs, rebuild, prove, preview, render, renderUnpaired, PLAN };
 
 if (require.main === module) {
   const a = process.argv.slice(2);
@@ -133,5 +140,6 @@ if (require.main === module) {
   try { data = M.loadTracker(pos[0]); } catch (e) { console.log(e.message); process.exit(1); }
   const p = preview(data, pos[1], owed);
   console.log(render(p));
+  if (a.includes('--unpaired')) console.log(renderUnpaired(p));
   process.exit(p.error || !p.proof.ok ? 1 : 0);
 }
