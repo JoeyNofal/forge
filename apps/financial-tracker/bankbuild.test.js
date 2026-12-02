@@ -92,6 +92,13 @@ check('clean: plain text is unchanged', C('AMAZON DATA SERV PAYROLL') === 'AMAZO
 check('clean: if everything would be removed, the original is kept', C('12345678901') === '12345678901' && C('') === '' && C(null) === '');
 check('clean: capped at 200 characters', C('x'.repeat(500)).length === 200);
 
+// ---------- L3 linking transfers inside the preview ----------
+w('freedom.csv', 'Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n11/22/2026,11/22/2026,Payment Thank You-Mobile,,Payment,50.00,\n11/20/2026,11/21/2026,SHOP ONE,Food & Drink,Sale,-50.00,\n');
+const pl = D.preview(mk(), tmp, owed);
+check('preview links the card payment to its VAULT row and the proof still passes', pl.proof.ok === true && pl.link.pairs === 1 && pl.link.summary['cc-vault'] === 1 && /transfers linked: 1 \(cc-vault 1\)/.test(D.render(pl)));
+check('linked entries are in the data the proof checked', pl.data.transactions.filter((t) => t.type === 'transfer' && t.source === 'bank').length === 2 && L.validate(pl.data).length === 0);
+w('freedom.csv', 'Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n11/22/2026,11/22/2026,Payment Thank You-Mobile,,Payment,30.00,\n11/20/2026,11/21/2026,SHOP ONE,Food & Drink,Sale,-30.00,\n');
+
 // ---------- L4 size ----------
 const chain = []; { let b = 0; const arr = []; for (let i = 0; i < 5000; i++) arr.push({ m: 1 + Math.floor(i / 420), d: 1 + (i % 28) }); arr.sort((x, y) => x.m - y.m || x.d - y.d); arr.forEach((x, i) => { b += 100; chain.push('DEBIT,' + String(x.m).padStart(2, '0') + '/' + String(x.d).padStart(2, '0') + '/2026,"ROW ' + i + '",1.00,X,' + (b / 100).toFixed(2) + ',,'); }); }
 w('vault.csv', 'Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\n' + chain.reverse().join('\n') + '\n');

@@ -4,7 +4,7 @@
 //   Run:  node bankbuild.js <v2-file.json> <csv-folder> --owed freedom=0 --owed savor=0
 'use strict';
 const fs = require('fs'), path = require('path');
-const B = require('./bankcsv.js'), O = require('./bankopen.js'), L = require('./ledger.js'), M = require('./bankmatch.js');
+const B = require('./bankcsv.js'), O = require('./bankopen.js'), L = require('./ledger.js'), M = require('./bankmatch.js'), K = require('./banklink.js');
 
 // file name -> [tracker account id, kind]
 const PLAN = [['vault', 'vault', 'bank'], ['flex', 'flex', 'bank'], ['funds', 'funds', 'bank'], ['freedom', 'cc', 'card'], ['savor', 'cc2', 'card']];
@@ -98,8 +98,9 @@ function preview(data, folder, owed) {
   const li = loadInputs(folder, owed);
   if (li.error) return { error: li.error };
   const rb = rebuild(data, li.inputs);
-  const pr = prove(rb.data, li.inputs);
-  return { rebuilt: rb, proof: pr, inputs: li.inputs, netBefore: L.netWorthCents(data, FAR), netAfter: L.netWorthCents(rb.data, FAR) };
+  const lk = K.linkTransfers(rb.data);
+  const pr = prove(lk.data, li.inputs);
+  return { rebuilt: rb, link: lk, data: lk.data, proof: pr, inputs: li.inputs, netBefore: L.netWorthCents(data, FAR), netAfter: L.netWorthCents(lk.data, FAR) };
 }
 
 function render(p) {
@@ -112,6 +113,8 @@ function render(p) {
     L2.push('  ' + (a.kind === 'bank' ? 'balance matches the bank at the end of ' + (a.days - a.mismatches.length) + ' of ' + a.days + ' days' : 'ends owing ' + money(inp.owed) + ': ' + (a.endOk ? 'OK' : 'WRONG')) + (a.mismatches.length ? '  <-- ' + a.mismatches.length + ' MISMATCH(ES), first on ' + a.mismatches[0].date + ' (bank ' + money(a.mismatches[0].bank) + ', ledger ' + (a.mismatches[0].ledger === null ? 'none' : money(a.mismatches[0].ledger)) + ')' : ''));
   }
   L2.push('old entries removed (to be saved in a log): ' + p.rebuilt.removed.length + ' | other-account entries whose partner was replaced and are now detached: ' + p.rebuilt.detached);
+  const names = (o) => Object.keys(o).sort().map((k) => k + ' ' + o[k]).join(', ');
+  L2.push('transfers linked: ' + p.link.pairs + (p.link.pairs ? ' (' + names(p.link.summary) + ')' : '') + ' | transfer-looking rows with no partner: ' + (Object.keys(p.link.unpaired).length ? names(p.link.unpaired) : 'none') + ' | ambiguous pairings: ' + p.link.ambiguous);
   L2.push('net worth before ' + (p.netBefore === null ? 'unavailable' : money(p.netBefore)) + ' | after ' + (p.netAfter === null ? 'unavailable' : money(p.netAfter)));
   L2.push('shape check of the new file: ' + (p.proof.problems.length ? p.proof.problems.length + ' problem(s), first: ' + p.proof.problems[0] : 'no problems'));
   L2.push('PROOF: ' + (p.proof.ok ? 'ALL OK' : 'FAILED') + ' (preview only: nothing was written)');
