@@ -101,6 +101,18 @@ w('freedom.csv', 'Transaction Date,Post Date,Description,Category,Type,Amount,Me
 
 check('the unpaired list shows the rows with date, amount and text', /--- transfer-looking rows with no partner:/.test(D.renderUnpaired(pl)) && D.renderUnpaired({ error: 'x' }) === '');
 
+// ---------- L3 loan payments and linking another account inside the preview ----------
+const pp = D.parseLoanPayment;
+check('parseLoanPayment reads loan:date:amount', JSON.stringify(pp('car_loan:2026-11-06:2500')) === JSON.stringify({ loanId: 'car_loan', date: '2026-11-06', cents: 250000, fromId: 'vault' }) && pp('car_loan:2026-11-06:2,500.50').cents === 250050);
+check('parseLoanPayment refuses anything else', pp('x') === null && pp('car_loan:2026-11-06:abc') === null && pp('car_loan:2026-11-06:0') === null && pp('car_loan:2026-11-06:-5') === null && pp('car_loan:11/06/2026:5') === null && pp(null) === null && pp('car_loan:2026-11-06:') === null);
+const lp = D.preview(mk(), tmp, owed, { loanPayments: [{ loanId: 'car_loan', date: '2026-11-26', cents: 5000, fromId: 'vault' }], external: ['brex'] });
+const lpText = D.render(lp);
+check('a loan payment is linked to its VAULT row, added to the loan, and the proof still passes', lp.proof.ok === true && lp.loans.applied.length === 1 && lp.loans.applied[0].created === true && /loan payments linked: 1 \(1 added, 0 already on the loan\)/.test(lpText) && L.validate(lp.data).length === 0);
+check('the other accounts are shown with their balances now', /other accounts now: .*Car Loan \$63\.45/.test(lpText) && /BREX \$143\.45/.test(lpText) && /BREX: 0 entries linked to bank rows, 1 left alone/.test(lpText));
+const lpBad = D.preview(mk(), tmp, owed, { loanPayments: [{ loanId: 'car_loan', date: '2026-11-26', cents: 99999, fromId: 'vault' }] });
+check('a loan payment with no matching bank row makes the whole proof FAIL, with the reason', lpBad.proof.ok === false && /PROBLEM: no vault bank row/.test(D.render(lpBad)) && /PROOF: FAILED/.test(D.render(lpBad)));
+check('without options the preview behaves as before', D.preview(mk(), tmp, owed).proof.ok === true && !/loan payments linked/.test(D.render(D.preview(mk(), tmp, owed))));
+
 // ---------- L4 size ----------
 const chain = []; { let b = 0; const arr = []; for (let i = 0; i < 5000; i++) arr.push({ m: 1 + Math.floor(i / 420), d: 1 + (i % 28) }); arr.sort((x, y) => x.m - y.m || x.d - y.d); arr.forEach((x, i) => { b += 100; chain.push('DEBIT,' + String(x.m).padStart(2, '0') + '/' + String(x.d).padStart(2, '0') + '/2026,"ROW ' + i + '",1.00,X,' + (b / 100).toFixed(2) + ',,'); }); }
 w('vault.csv', 'Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\n' + chain.reverse().join('\n') + '\n');
@@ -122,6 +134,14 @@ o = cli([tf, tmp, '--owed', 'freedom=0', '--owed', 'savor=0', '--unpaired']);
 check('CLI --unpaired lists the two card-payment rows that found no partner', o.status === 0 && /--- transfer-looking rows with no partner:/.test(o.stdout) && /vault  2026-11-26  -\$50\.00  Payment to Chase card ending in 1111/.test(o.stdout) && /cc  2026-11-22  \$30\.00  Payment Thank You-Mobile/.test(o.stdout));
 o = cli([tf, tmp, '--owed', 'freedom=0', '--owed', 'savor=0']);
 check('without --unpaired the list is not printed', !/--- transfer-looking rows/.test(o.stdout));
+o = cli([tf, tmp, '--owed', 'freedom=0', '--owed', 'savor=0', '--loan-payment', 'car_loan:2026-11-26:50', '--link', 'brex']);
+check('CLI --loan-payment and --link work together and are not mistaken for the file or folder', o.status === 0 && /loan payments linked: 1/.test(o.stdout) && /BREX: 0 entries linked/.test(o.stdout) && /PROOF: ALL OK/.test(o.stdout));
+o = cli([tf, tmp, '--owed', 'freedom=0', '--owed', 'savor=0', '--loan-payment', 'car_loan:2026-11-26:777']);
+check('CLI with a loan payment that finds no bank row exits 1 and says why', o.status === 1 && /PROBLEM: no vault bank row/.test(o.stdout));
+o = cli([tf, tmp, '--owed', 'freedom=0', '--owed', 'savor=0', '--loan-payment', 'car_loan:2026-11-26:abc']);
+check('CLI with a bad --loan-payment refuses (exit 2)', o.status === 2 && /Could not read --loan-payment/.test(o.stdout));
+o = cli([tf, tmp, '--owed', 'freedom=0', '--owed', 'savor=0', '--link']);
+check('CLI with --link and no account refuses (exit 2)', o.status === 2 && /--link needs an account id/.test(o.stdout));
 o = cli([tf, tmp]);
 check('CLI without --owed says what to add (exit 1)', o.status === 1 && /add --owed freedom=/.test(o.stdout));
 o = cli([tf, tmp, '--owed', 'freedom=abc']);
