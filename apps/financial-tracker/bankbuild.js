@@ -4,7 +4,7 @@
 //   Run:  node bankbuild.js <v2-file.json> <csv-folder> --owed freedom=0 --owed savor=0
 'use strict';
 const fs = require('fs'), path = require('path');
-const B = require('./bankcsv.js'), O = require('./bankopen.js'), L = require('./ledger.js'), M = require('./bankmatch.js'), K = require('./banklink.js');
+const B = require('./bankcsv.js'), O = require('./bankopen.js'), L = require('./ledger.js'), M = require('./bankmatch.js'), K = require('./banklink.js'), N = require('./bankloan.js');
 
 // file name -> [tracker account id, kind]
 const PLAN = [['vault', 'vault', 'bank'], ['flex', 'flex', 'bank'], ['funds', 'funds', 'bank'], ['freedom', 'cc', 'card'], ['savor', 'cc2', 'card']];
@@ -94,13 +94,29 @@ function prove(newData, inputs) {
   return out;
 }
 
-function preview(data, folder, owed) {
+// opts: { loanPayments: [{loanId, date, cents, fromId}], external: ['brex'] }
+function preview(data, folder, owed, opts) {
+  const o = opts || {};
   const li = loadInputs(folder, owed);
   if (li.error) return { error: li.error };
   const rb = rebuild(data, li.inputs);
   const lk = K.linkTransfers(rb.data);
-  const pr = prove(lk.data, li.inputs);
-  return { rebuilt: rb, link: lk, data: lk.data, proof: pr, inputs: li.inputs, netBefore: L.netWorthCents(data, FAR), netAfter: L.netWorthCents(lk.data, FAR) };
+  const lp = N.applyLoanPayments(lk.data, o.loanPayments || []);
+  let cur = lp.data;
+  const external = [];
+  for (const id of o.external || []) { const x = N.linkExternal(cur, id); cur = x.data; external.push({ id, pairs: x.pairs, left: x.left }); }
+  const pr = prove(cur, li.inputs);
+  if (lp.errors.length) pr.ok = false;
+  return { rebuilt: rb, link: lk, loans: lp, external, data: cur, proof: pr, inputs: li.inputs, netBefore: L.netWorthCents(data, FAR), netAfter: L.netWorthCents(cur, FAR) };
+}
+
+// "car_loan:2026-10-29:2500" -> { loanId, date, cents, fromId } or null
+function parseLoanPayment(text) {
+  const m = /^([A-Za-z0-9_]+):(\d{4}-\d{2}-\d{2}):(.+)$/.exec(String(text || ''));
+  if (!m) return null;
+  const cents = B.toCents(m[3]);
+  if (cents === null || cents <= 0) return null;
+  return { loanId: m[1], date: m[2], cents, fromId: 'vault' };
 }
 
 function render(p) {
@@ -115,6 +131,10 @@ function render(p) {
   L2.push('old entries removed (to be saved in a log): ' + p.rebuilt.removed.length + ' | other-account entries whose partner was replaced and are now detached: ' + p.rebuilt.detached);
   const names = (o) => Object.keys(o).sort().map((k) => k + ' ' + o[k]).join(', ');
   L2.push('transfers linked: ' + p.link.pairs + (p.link.pairs ? ' (' + names(p.link.summary) + ')' : '') + ' | transfer-looking rows with no partner: ' + (Object.keys(p.link.unpaired).length ? names(p.link.unpaired) : 'none') + ' | ambiguous pairings: ' + p.link.ambiguous);
+  if (p.loans.applied.length || p.loans.errors.length) L2.push('loan payments linked: ' + p.loans.applied.length + ' (' + p.loans.applied.filter((x) => x.created).length + ' added, ' + p.loans.applied.filter((x) => !x.created).length + ' already on the loan)' + p.loans.errors.map((e) => ' | PROBLEM: ' + e).join(''));
+  for (const x of p.external) { const a = p.data.accounts.find((q) => q.id === x.id); L2.push((a ? a.name : x.id) + ': ' + x.pairs + ' entries linked to bank rows, ' + x.left.length + ' left alone'); }
+  const others = p.data.accounts.filter((a) => a && !p.inputs.some((i) => i.accountId === a.id) && !a.closed);
+  if (others.length) L2.push('other accounts now: ' + others.map((a) => a.name + ' ' + money(L.balanceCents(p.data, a.id, FAR))).join(' | '));
   L2.push('net worth before ' + (p.netBefore === null ? 'unavailable' : money(p.netBefore)) + ' | after ' + (p.netAfter === null ? 'unavailable' : money(p.netAfter)));
   L2.push('shape check of the new file: ' + (p.proof.problems.length ? p.proof.problems.length + ' problem(s), first: ' + p.proof.problems[0] : 'no problems'));
   L2.push('PROOF: ' + (p.proof.ok ? 'ALL OK' : 'FAILED') + ' (preview only: nothing was written)');
@@ -128,17 +148,23 @@ function renderUnpaired(p) {
   return ['--- transfer-looking rows with no partner:'].concat(rows.map((t) => '  ' + t.accountId + '  ' + t.date + '  ' + money(t.amountCents) + '  ' + t.description)).join('\n');
 }
 
-module.exports = { cleanDescription, loadInputs, rebuild, prove, preview, render, renderUnpaired, PLAN };
+module.exports = { cleanDescription, loadInputs, rebuild, prove, preview, parseLoanPayment, render, renderUnpaired, PLAN };
 
 if (require.main === module) {
   const a = process.argv.slice(2);
-  const pos = a.filter((x, i) => !x.startsWith('--') && a[i - 1] !== '--owed');
-  if (pos.length < 2) { console.log('Usage: node bankbuild.js <v2-file.json> <csv-folder> --owed freedom=0 --owed savor=0'); process.exit(2); }
+  const flagValue = (x, i) => ['--owed', '--loan-payment', '--link'].includes(a[i - 1]);
+  const pos = a.filter((x, i) => !x.startsWith('--') && !flagValue(x, i));
+  if (pos.length < 2) { console.log('Usage: node bankbuild.js <v2-file.json> <csv-folder> --owed freedom=0 --owed savor=0 [--loan-payment car_loan:2026-11-06:2500] [--link brex] [--unpaired]'); process.exit(2); }
+  const loanPayments = [], external = [];
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === '--loan-payment') { const lp = parseLoanPayment(a[i + 1]); if (!lp) { console.log('Could not read --loan-payment ' + a[i + 1] + '  (use loan:YYYY-MM-DD:amount, for example car_loan:2026-11-06:2500)'); process.exit(2); } loanPayments.push(lp); }
+    if (a[i] === '--link') { if (!a[i + 1] || a[i + 1].startsWith('--')) { console.log('--link needs an account id, for example --link brex'); process.exit(2); } external.push(a[i + 1]); }
+  }
   const owed = O.parseOwed(a);
   if (owed.__bad) { console.log('Could not read --owed value(s): ' + owed.__bad.join(', ')); process.exit(2); }
   let data;
   try { data = M.loadTracker(pos[0]); } catch (e) { console.log(e.message); process.exit(1); }
-  const p = preview(data, pos[1], owed);
+  const p = preview(data, pos[1], owed, { loanPayments, external });
   console.log(render(p));
   if (a.includes('--unpaired')) console.log(renderUnpaired(p));
   process.exit(p.error || !p.proof.ok ? 1 : 0);
