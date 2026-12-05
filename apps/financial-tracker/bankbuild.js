@@ -152,14 +152,16 @@ module.exports = { cleanDescription, loadInputs, rebuild, prove, preview, parseL
 
 if (require.main === module) {
   const a = process.argv.slice(2);
-  const flagValue = (x, i) => ['--owed', '--loan-payment', '--link'].includes(a[i - 1]);
+  const flagValue = (x, i) => ['--owed', '--loan-payment', '--link', '--write'].includes(a[i - 1]);
   const pos = a.filter((x, i) => !x.startsWith('--') && !flagValue(x, i));
-  if (pos.length < 2) { console.log('Usage: node bankbuild.js <v2-file.json> <csv-folder> --owed freedom=0 --owed savor=0 [--loan-payment car_loan:2026-11-06:2500] [--link brex] [--unpaired]'); process.exit(2); }
+  if (pos.length < 2) { console.log('Usage: node bankbuild.js <v2-file.json> <csv-folder> --owed freedom=0 --owed savor=0 [--loan-payment car_loan:2026-11-06:2500] [--link brex] [--unpaired] [--write new-file.json]'); process.exit(2); }
   const loanPayments = [], external = [];
   for (let i = 0; i < a.length; i++) {
     if (a[i] === '--loan-payment') { const lp = parseLoanPayment(a[i + 1]); if (!lp) { console.log('Could not read --loan-payment ' + a[i + 1] + '  (use loan:YYYY-MM-DD:amount, for example car_loan:2026-11-06:2500)'); process.exit(2); } loanPayments.push(lp); }
     if (a[i] === '--link') { if (!a[i + 1] || a[i + 1].startsWith('--')) { console.log('--link needs an account id, for example --link brex'); process.exit(2); } external.push(a[i + 1]); }
   }
+  const wi = a.indexOf('--write');
+  if (wi >= 0 && (!a[wi + 1] || a[wi + 1].startsWith('--'))) { console.log('--write needs a new file name, for example --write D:\\path\\new-v2.json'); process.exit(2); }
   const owed = O.parseOwed(a);
   if (owed.__bad) { console.log('Could not read --owed value(s): ' + owed.__bad.join(', ')); process.exit(2); }
   let data;
@@ -167,5 +169,10 @@ if (require.main === module) {
   const p = preview(data, pos[1], owed, { loanPayments, external });
   console.log(render(p));
   if (a.includes('--unpaired')) console.log(renderUnpaired(p));
+  if (wi >= 0) {
+    const w = require('./bankwrite.js').writeRebuilt(p, a[wi + 1], { inputPath: pos[0] });
+    console.log(w.ok ? 'WRITTEN and VERIFIED: ' + w.path + '  (' + w.accounts + ' accounts, ' + w.entries + ' entries)\nLog of the ' + w.removed + ' replaced entries: ' + w.logPath + '\nThe old file was not touched.' : 'NOT WRITTEN: ' + w.error);
+    process.exit(w.ok ? 0 : 1);
+  }
   process.exit(p.error || !p.proof.ok ? 1 : 0);
 }
