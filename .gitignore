@@ -36,3 +36,4 @@ financial-tracker-data*.json
 *.unreadable-*
 backups/
 reference/**/*data*.json
+Documents/
