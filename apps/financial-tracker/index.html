@@ -1234,6 +1234,18 @@ const Views = {};
 
 // ── DASHBOARD ──
 Views.dashboard = {
+  // Net worth (v2 files only): everything you have minus everything you owe, as of today.
+  netWorthCard() {
+    if (!App.v2Raw) return '';
+    const p = FTLedger.netWorthParts(App.v2Raw, FTDates.todayStr());
+    if (!p) return '';
+    const net = FTLedger.fromCents(p.netCents);
+    return `<div class="card" id="networth-card">
+      <div class="card-title">Net Worth</div>
+      <div class="amount ${net>=0?'pos':'neg'}" id="networth-amount" style="font-family:var(--font-mono);font-size:1.9rem;margin:6px 0">${App.fmt(net)}</div>
+      <div class="card-subtitle" id="networth-split">Assets ${App.fmt(FTLedger.fromCents(p.assetsCents))} · Owed ${App.fmt(FTLedger.fromCents(p.owedCents))}</div>
+    </div>`;
+  },
   render() {
     const accts = App.data.accounts;
     const funds = App.data.fundsSubAccounts;
@@ -1276,6 +1288,8 @@ Views.dashboard = {
     </div>` : ''}
 
     ${alerts.length ? `<div id="alerts-bar">${alerts.map(a=>`<div class="alert-chip ${a.type}">${a.icon} ${a.msg}</div>`).join('')}</div>` : ''}
+
+    ${Views.dashboard.netWorthCard()}
 
     <!-- Account Balances -->
     <div class="card">

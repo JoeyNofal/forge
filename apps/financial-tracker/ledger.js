@@ -90,6 +90,20 @@ function netWorthCents(data, asOf) {
   return total;
 }
 
+// The same total as netWorthCents, split in two for display: assets (banks, savings, money owed to you)
+// and owed (credit cards and loans, as the amount owed). net = assets - owed. Bad date -> null.
+function netWorthParts(data, asOf) {
+  let assets = 0, owed = 0;
+  const list = data && Array.isArray(data.accounts) ? data.accounts : [];
+  for (const a of list) {
+    if (!a || typeof a.id !== 'string') continue;
+    const b = balanceCents(data, a.id, asOf);
+    if (b === null) return null;
+    if (isDebt(a.kind)) owed += b; else assets += b;
+  }
+  return { assetsCents: assets, owedCents: owed, netCents: assets - owed };
+}
+
 let counter = 0;
 function defaultId() { counter++; return 't' + Date.now().toString(36) + counter.toString(36) + Math.random().toString(36).slice(2, 8); }
 
@@ -336,5 +350,5 @@ function validate(data) {
   return p;
 }
 
-return { KINDS, ROLES, MAX_CENTS, isDebt, toCents, fromCents, effectCents, findAccount, balanceCents, allBalances, netWorthCents, addTransfer, addTransaction, correctBalances, renameAccount, renameTransaction, tidyDescription, addAccount, reopenAccount, deleteTransaction, deleteTransactions, closeAccount, validate };
+return { KINDS, ROLES, MAX_CENTS, isDebt, toCents, fromCents, effectCents, findAccount, balanceCents, allBalances, netWorthCents, netWorthParts, addTransfer, addTransaction, correctBalances, renameAccount, renameTransaction, tidyDescription, addAccount, reopenAccount, deleteTransaction, deleteTransactions, closeAccount, validate };
 });
