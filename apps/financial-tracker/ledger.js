@@ -207,6 +207,37 @@ function deleteTransactions(data, ids, bothHalves) {
   return { ok: true, data: Object.assign({}, data, { transactions: kept }), removed: gone.size };
 }
 
+// Rename an entry: its description only. Both halves of a linked transfer are renamed together.
+// The first time an entry is renamed by hand its old text is kept (bankText if it has one, otherwise
+// originalDescription) and renamedByHand is set, so a later nickname pass or rebuild never overwrites a
+// name typed by hand. Amounts, dates, accounts and links are never touched.
+function tidyDescription(s) {
+  if (typeof s !== 'string') return null;
+  const t = s.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return t && t.length <= 200 ? t : null;
+}
+function renameTransaction(data, id, newText) {
+  const txns = data && Array.isArray(data.transactions) ? data.transactions : [];
+  const t = txns.find(x => x && x.id === id);
+  if (!t) return { ok: false, error: 'entry not found' };
+  if (t.type === 'migration_adjustment') return { ok: false, error: 'a migration adjustment cannot be renamed' };
+  const text = tidyDescription(newText);
+  if (!text) return { ok: false, error: 'the name must be 1 to 200 characters' };
+  const targets = new Set([t.id]);
+  const p = t.linkedId ? txns.find(x => x && x.id === t.linkedId && x.linkedId === t.id) : null;
+  if (p && p.type !== 'migration_adjustment') targets.add(p.id);
+  let changed = 0;
+  const out = txns.map(x => {
+    if (!x || !targets.has(x.id) || x.description === text) return x;
+    changed++;
+    const y = Object.assign({}, x, { description: text, renamedByHand: true });
+    if (!y.bankText && !y.originalDescription && typeof x.description === 'string' && x.description) y.originalDescription = x.description;
+    return y;
+  });
+  if (!changed) return { ok: true, data, changed: 0 };
+  return { ok: true, data: Object.assign({}, data, { transactions: out }), changed };
+}
+
 // Close an account: only if it is not VAULT/FLEX/FUNDS and its balance is exactly 0.
 function closeAccount(data, id, asOf) {
   const a = findAccount(data, id);
@@ -305,5 +336,5 @@ function validate(data) {
   return p;
 }
 
-return { KINDS, ROLES, MAX_CENTS, isDebt, toCents, fromCents, effectCents, findAccount, balanceCents, allBalances, netWorthCents, addTransfer, addTransaction, correctBalances, renameAccount, addAccount, reopenAccount, deleteTransaction, deleteTransactions, closeAccount, validate };
+return { KINDS, ROLES, MAX_CENTS, isDebt, toCents, fromCents, effectCents, findAccount, balanceCents, allBalances, netWorthCents, addTransfer, addTransaction, correctBalances, renameAccount, renameTransaction, tidyDescription, addAccount, reopenAccount, deleteTransaction, deleteTransactions, closeAccount, validate };
 });
