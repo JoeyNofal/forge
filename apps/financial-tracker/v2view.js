@@ -38,6 +38,8 @@
         const e = { id: t.id, accountId: t.accountId, date: t.date, description: t.description || '', amount: L.fromCents(pageAmountCents(a.kind, t)), balance: L.fromCents(run), type: t.type || 'transaction' };
         if (t.linkedId) e.linkedId = t.linkedId;
         if (t.note) e.note = t.note;
+        if (typeof t.bankText === 'string' && t.bankText) e.bankText = t.bankText;
+        if (typeof t.originalDescription === 'string' && t.originalDescription) e.originalDescription = t.originalDescription;
         (t.type === 'migration_adjustment' ? mig : txns).push(e);
       }
     }

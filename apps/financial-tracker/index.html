@@ -2314,7 +2314,7 @@ Views.ledgers = {
                 <td></td><td colspan="5" style="color:var(--text3)">${Views.ledgers.showMigration?'▾':'▸'} Migration adjustment · ${mig.length} entr${mig.length===1?'y':'ies'} · ${migTotal>=0?'+':''}${App.fmt(migTotal)} — click to ${Views.ledgers.showMigration?'hide':'show'}</td>
               </tr>` + (Views.ledgers.showMigration ? mig.map(t=>`
               <tr class="migration-entry">
-                <td></td><td>${App.fmtDate(t.date)}</td><td class="desc">${t.description}</td>
+                <td></td><td>${App.fmtDate(t.date)}</td><td class="desc">${App.esc(t.description)}</td>
                 <td class="${t.amount>=0?'pos':'neg'}">${t.amount>=0?'+':''}${App.fmt(t.amount)}</td><td>${App.fmt(t.balance)}</td><td><span class="badge badge-accent">migration</span></td>
               </tr>`).join('') : '');
     const accountNames = Object.fromEntries(App.accountRows().map(a => [a.id, a.name]));
@@ -2350,7 +2350,7 @@ Views.ledgers = {
               <tr>
                 <td><input type="checkbox" class="txn-check" data-id="${t.id}" onchange="Views.ledgers.onCheck()"></td>
                 <td>${App.fmtDate(t.date)}</td>
-                <td class="desc">${t.description}</td>
+                <td class="desc"${App.v2Raw ? ` data-id="${App.esc(t.id)}" title="${App.esc(Views.ledgers.descTitle(t))}" ondblclick="Views.ledgers.startRename(this)"` : ''}>${App.esc(t.description)}</td>
                 <td class="${t.amount>=0?'pos':'neg'}">${t.amount>=0?'+':''}${App.fmt(t.amount)}</td>
                 <td>${App.fmt(t.balance)}</td>
                 <td><span class="badge ${t.type==='transfer'?'badge-blue':'badge-accent'}">${t.type}</span></td>
@@ -2362,6 +2362,39 @@ Views.ledgers = {
     </div>`;
   },
   showMigration: false,
+  // Hover text for a description: the original wording if it differs, plus how to rename.
+  descTitle(t) {
+    const orig = t.bankText || t.originalDescription;
+    return (orig && orig !== t.description ? 'Original: ' + orig + '  (double-click to rename)' : 'Double-click to rename');
+  },
+  // Double-click a description (v2 files): Enter saves, Escape or clicking away cancels.
+  editing: false,
+  startRename(td) {
+    if (!App.v2Raw || Views.ledgers.editing || !td || !td.dataset) return;
+    const id = td.dataset.id, t = App.data.transactions.find(x => x.id === id);
+    if (!t) return;
+    Views.ledgers.editing = true;
+    const input = document.createElement('input');
+    input.type = 'text'; input.className = 'desc-edit'; input.value = t.description; input.maxLength = 200; input.style.width = '100%';
+    td.textContent = ''; td.appendChild(input); input.focus(); input.select();
+    let done = false;
+    const finish = (save) => {
+      if (done) return; done = true; Views.ledgers.editing = false;
+      if (save) Views.ledgers.renameV2(id, input.value); else App.renderCurrentView();
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(false));
+  },
+  async renameV2(id, text) {
+    const r = FTLedger.renameTransaction(App.v2Raw, id, text);
+    if (!r.ok) { App.showToast('Could not rename: ' + r.error, 'error'); App.renderCurrentView(); return; }
+    if (!r.changed) { App.renderCurrentView(); return; }
+    const ok = await App.commitV2(r.data, r.changed === 2 ? 'Both sides of the transfer renamed and saved' : 'Renamed and saved');
+    if (!ok) App.renderCurrentView();   // a failed save: put the old name back on screen
+  },
   toggleMigration() { Views.ledgers.showMigration = !Views.ledgers.showMigration; App.renderCurrentView(); },
   switchAccount(id) { Views.ledgers.currentAccount=id; App.renderCurrentView(); },
   selectAll(checked) {
