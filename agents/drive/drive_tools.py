@@ -34,6 +34,8 @@ from datetime import date, datetime
 from dotenv import load_dotenv
 from filelock import FileLock
 
+from agents.drive.vin import get_vin
+
 load_dotenv(override=True)  # Lesson #12: .env must win over a stale system env var
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -92,7 +94,7 @@ def _starting_structure() -> dict:
                 "make": "Honda",
                 "model": "Civic",
                 "year": 2016,
-                "vin": "EXAMPLEVIN0000000",
+                "vin": get_vin(),
                 "current_mileage": None,
                 "mileage_last_updated": None,
                 "notes": "Purchased used. Previous owner history available on Carfax.",

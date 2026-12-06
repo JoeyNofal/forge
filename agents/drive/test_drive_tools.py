@@ -14,6 +14,7 @@ import threading
 
 from agents.drive import drive_tools as t
 from agents.drive.prompt import DRIVE_PROMPT
+from agents.drive.vin import PLACEHOLDER_VIN, get_vin
 
 REPO_ROOT = t._REPO_ROOT
 TOOLS_SRC = os.path.join(REPO_ROOT, "agents", "drive", "drive_tools.py")
@@ -51,7 +52,7 @@ def write_raw(path, obj):
 def _():
     ref = os.path.join(REPO_ROOT, "reference", "agent_prompts.json")
     with open(ref, encoding="utf-8") as f:
-        assert DRIVE_PROMPT == json.load(f)["drive"]
+        assert DRIVE_PROMPT == json.load(f)["drive"].replace(PLACEHOLDER_VIN, get_vin())
     assert len(DRIVE_PROMPT) == 1946
 
 
@@ -101,7 +102,7 @@ def _():
     assert os.path.exists(path)
     v = t.get_active_vehicle(data)
     assert v["make"] == "Honda" and v["model"] == "Civic" and v["year"] == 2016
-    assert v["vin"] == "EXAMPLEVIN0000000"
+    assert v["vin"] == get_vin()
     assert v["current_mileage"] is None
     assert not os.path.exists(path + ".tmp")
     shutil.rmtree(d)
@@ -269,7 +270,7 @@ def _():
     assert not errors, errors
     assert created.count(True) == 1, created
     with open(path, encoding="utf-8") as f:
-        assert json.load(f)["vehicles"][0]["vin"] == "EXAMPLEVIN0000000"
+        assert json.load(f)["vehicles"][0]["vin"] == get_vin()
     assert not os.path.exists(path + ".tmp")
     shutil.rmtree(d)
 
