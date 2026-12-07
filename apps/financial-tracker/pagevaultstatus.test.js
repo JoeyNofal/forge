@@ -8,7 +8,7 @@ let passed = 0, failed = 0;
 function check(name, cond, extra) { if (cond) passed++; else { failed++; console.log('FAIL: ' + name + (extra ? '  -> ' + extra : '')); } }
 const rd = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 let html = rd('index.html');
-for (const f of ['dates.js', 'bills.js', 'ledger.js', 'v2view.js', 'settingscheck.js', 'paycheckrec.js']) html = html.replace('<script src="' + f + '"></script>', () => '<script>' + rd(f) + '</script>');
+for (const f of ['dates.js', 'bills.js', 'ledger.js', 'v2view.js', 'nicknames.js', 'settingscheck.js', 'paycheckrec.js']) html = html.replace('<script src="' + f + '"></script>', () => '<script>' + rd(f) + '</script>');
 html = html.replace(/<script[^>]*\bsrc=[^>]*><\/script>/g, '');
 const tick = () => new Promise(r => setImmediate(r));
 // expenses: rent 1000/month only, no groceries, so one month of expenses is exactly 1000

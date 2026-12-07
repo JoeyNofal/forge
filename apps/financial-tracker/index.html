@@ -11,6 +11,7 @@
 <script src="bills.js"></script>
 <script src="ledger.js"></script>
 <script src="v2view.js"></script>
+<script src="nicknames.js"></script>
 <script src="paycheckrec.js"></script><script src="settingscheck.js"></script>
 <style>
 /* fonts saved locally (SIL Open Font License, see vendor/fonts) so the app works with no internet */
@@ -823,7 +824,7 @@ const App = {
   // The v2 file as it must be written: the ledger part (accounts + transactions) comes from `raw`,
   // everything else (settings, paychecks, fixed expenses, groceries, credit scores...) from what is on screen now.
   v2WithExtras(raw) {
-    const skip = ['accounts', 'fundsSubAccounts', 'transactions', 'migrationEntries', 'schemaVersion'];
+    const skip = ['accounts', 'fundsSubAccounts', 'transactions', 'migrationEntries', 'schemaVersion', 'nicknames'];
     const out = Object.assign({}, raw);
     Object.keys(App.data || {}).forEach(k => { if (!skip.includes(k)) out[k] = JSON.parse(JSON.stringify(App.data[k])); });
     return out;
@@ -2853,6 +2854,8 @@ Views.settings = {
 
     ${Views.settings.accountsCard()}
 
+    ${Views.settings.nicknamesCard()}
+
     <div class="card">
       <div class="section-header" style="margin-bottom:16px">
         <div class="setting-group-title" style="margin-bottom:0">Fixed Expenses</div>
@@ -3033,6 +3036,92 @@ Views.settings = {
     const r = FTLedger.addAccount(App.v2Raw, { name: document.getElementById('na-name').value, kind: document.getElementById('na-kind').value, owedCents: cents, date: document.getElementById('na-date').value });
     if (!r.ok) { App.showToast('Not added: ' + r.error, 'error'); return; }
     await App.commitV2(r.data, 'Account added and saved');
+  },
+  // ── Nicknames (v2 files): "when the bank text contains ___ show ___", saved inside the data file ──
+  nickEditing: -1,   // position of the nickname being edited, or -1
+  nicknamesCard() {
+    if (!App.v2Raw) return '';
+    const list = Array.isArray(App.v2Raw.nicknames) ? App.v2Raw.nicknames : [];
+    const ed = Views.settings.nickEditing, cur = ed >= 0 && ed < list.length ? list[ed] : null;
+    const rows = list.map((r, i) => `<div class="expense-item">
+        <div style="flex:1">
+          <div>When the bank text contains <strong>${App.esc(r.match)}</strong>, show <strong>${App.esc(r.show)}</strong></div>
+          <div class="expense-meta">${r.amountCents ? 'Only when the amount is exactly ' + App.fmt(FTLedger.fromCents(r.amountCents)) : 'Any amount'}${ed === i ? ' · editing' : ''}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <button class="btn btn-secondary btn-sm" onclick="Views.settings.editNickname(${i})">Edit</button>
+          <button class="btn btn-secondary btn-sm" onclick="Views.settings.removeNickname(${i})">Remove</button>
+        </div>
+      </div>`).join('') || '<div class="card-subtitle" id="nick-empty">No nicknames yet.</div>';
+    return `<div class="card" id="nicknames-card">
+      <div class="setting-group-title">Nicknames</div>
+      <div class="card-subtitle">Give bank entries a name you like. When an entry's original bank text contains the words below (capital letters do not matter), it is shown with your name. If several fit, the longest words win; with an amount, only entries of exactly that amount (money in or out). Entries you renamed by hand are never changed, and the original bank text is always kept (hover over a name to see it). Nicknames are used when entries are rebuilt from bank files and when you press the button below. These buttons redraw the page, so click Save All Settings first if you changed the boxes above.</div>
+      ${rows}
+      <div class="setting-group-title" style="margin:18px 0 8px">${cur ? 'Edit nickname' : 'Add a nickname'}</div>
+      <div class="form-row">
+        <div class="form-group"><label>Bank text contains</label><input type="text" id="nk-match" maxlength="100" placeholder="e.g. PAYROLL" value="${cur ? App.esc(cur.match) : ''}"></div>
+        <div class="form-group"><label>Show as</label><input type="text" id="nk-show" maxlength="200" placeholder="e.g. Paycheck" value="${cur ? App.esc(cur.show) : ''}"></div>
+        <div class="form-group"><label>Exact amount, optional ($)</label><input type="text" id="nk-amount" inputmode="decimal" placeholder="leave empty for any amount" value="${cur && cur.amountCents ? App.esc((cur.amountCents / 100).toFixed(2)) : ''}"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-primary btn-sm" id="nk-save" onclick="Views.settings.saveNickname()">${cur ? 'Save changes' : '+ Add Nickname'}</button>
+        ${cur ? '<button class="btn btn-secondary btn-sm" id="nk-cancel" onclick="Views.settings.cancelNicknameEdit()">Cancel</button>' : ''}
+        <button class="btn btn-secondary btn-sm" id="nk-apply" onclick="Views.settings.applyNicknames()">Apply to existing entries</button>
+      </div>
+    </div>`;
+  },
+  // The three boxes -> { rule } or { error }. The amount is dollars with at most 2 decimals; empty = any amount.
+  readNicknameForm() {
+    const v = (id) => { const el = document.getElementById(id); return el ? String(el.value) : ''; };
+    const rule = { match: v('nk-match'), show: v('nk-show') };
+    const amt = v('nk-amount').trim().replace(/[$,\s]/g, '');
+    if (amt !== '') {
+      if (!/^\d+(\.\d{1,2})?$/.test(amt)) return { error: 'the amount must be a plain amount like 750 or 750.50' };
+      const c = FTLedger.toCents(amt);
+      if (!c || c <= 0) return { error: 'the amount must be more than $0.00' };
+      rule.amountCents = c;
+    }
+    return { rule };
+  },
+  async saveNickname() {
+    if (!App.v2Raw) return;
+    const f = Views.settings.readNicknameForm();
+    if (f.error) { App.showToast('Not saved: ' + f.error, 'error'); return; }
+    const list = (Array.isArray(App.v2Raw.nicknames) ? App.v2Raw.nicknames : []).slice();
+    const ed = Views.settings.nickEditing, editing = ed >= 0 && ed < list.length;
+    if (editing) list[ed] = f.rule; else list.push(f.rule);
+    const t = FTNicknames.tidyRules(list);
+    if (!t.ok) { const e = t.errors[0]; App.showToast('Not saved: ' + (e.index ? 'nickname ' + e.index + ': ' : '') + e.error, 'error'); return; }
+    Views.settings.nickEditing = -1;
+    const ok = await App.commitV2(Object.assign({}, App.v2Raw, { nicknames: t.rules }), editing ? 'Nickname updated and saved' : 'Nickname added and saved');
+    if (!ok) Views.settings.nickEditing = ed;
+  },
+  editNickname(i) {
+    const list = App.v2Raw && Array.isArray(App.v2Raw.nicknames) ? App.v2Raw.nicknames : [];
+    if (!(i >= 0 && i < list.length)) return;
+    Views.settings.nickEditing = i;
+    App.renderCurrentView();
+  },
+  cancelNicknameEdit() { Views.settings.nickEditing = -1; App.renderCurrentView(); },
+  async removeNickname(i) {
+    if (!App.v2Raw) return;
+    const list = Array.isArray(App.v2Raw.nicknames) ? App.v2Raw.nicknames : [];
+    if (!(i >= 0 && i < list.length)) return;
+    const next = list.filter((_, k) => k !== i);
+    const prev = Views.settings.nickEditing;
+    Views.settings.nickEditing = -1;
+    const ok = await App.commitV2(Object.assign({}, App.v2Raw, { nicknames: next }), 'Nickname removed and saved (entries already named keep their names)');
+    if (!ok) Views.settings.nickEditing = prev;
+  },
+  async applyNicknames() {
+    if (!App.v2Raw) return;
+    const list = Array.isArray(App.v2Raw.nicknames) ? App.v2Raw.nicknames : [];
+    if (!list.length) { App.showToast('Add a nickname first', 'info'); return; }
+    const r = FTNicknames.applyToTransactions(App.v2Raw, list);
+    if (!r.ok) { App.showToast('Not applied: ' + r.errors[0].error, 'error'); return; }
+    const left = r.byHand ? ' (' + r.byHand + ' you named by hand left alone)' : '';
+    if (!r.changed) { App.showToast('Nothing to rename' + left, 'info'); return; }
+    await App.commitV2(r.data, r.changed + (r.changed === 1 ? ' entry' : ' entries') + ' renamed and saved' + left);
   },
   resetData() {
     if(!confirm('This will permanently delete ALL your data. Are you sure?')) return;

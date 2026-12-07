@@ -10,7 +10,7 @@ function check(name, cond, extra) { if (cond) passed++; else { failed++; console
 const near = (a, b) => Math.abs(a - b) < 1e-9;
 const rd = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 let html = rd('index.html');
-for (const f of ['dates.js', 'bills.js', 'ledger.js', 'v2view.js', 'settingscheck.js', 'paycheckrec.js']) html = html.replace('<script src="' + f + '"></script>', () => '<script>' + rd(f) + '</script>');
+for (const f of ['dates.js', 'bills.js', 'ledger.js', 'v2view.js', 'nicknames.js', 'settingscheck.js', 'paycheckrec.js']) html = html.replace('<script src="' + f + '"></script>', () => '<script>' + rd(f) + '</script>');
 html = html.replace(/<script[^>]*\bsrc=[^>]*><\/script>/g, '');
 const tick = () => new Promise(r => setImmediate(r));
 const ACC = (o) => Object.assign({ vault: 5000, flex: 300, funds: 0, cc: 0, cc2: 0, car_loan: 0, brex: 0 }, o || {});
