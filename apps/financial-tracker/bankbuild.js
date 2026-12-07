@@ -4,7 +4,7 @@
 //   Run:  node bankbuild.js <v2-file.json> <csv-folder> --owed freedom=0 --owed savor=0
 'use strict';
 const fs = require('fs'), path = require('path');
-const B = require('./bankcsv.js'), O = require('./bankopen.js'), L = require('./ledger.js'), M = require('./bankmatch.js'), K = require('./banklink.js'), N = require('./bankloan.js');
+const B = require('./bankcsv.js'), O = require('./bankopen.js'), L = require('./ledger.js'), M = require('./bankmatch.js'), K = require('./banklink.js'), N = require('./bankloan.js'), NK = require('./nicknames.js');
 
 // file name -> [tracker account id, kind]
 const PLAN = [['vault', 'vault', 'bank'], ['flex', 'flex', 'bank'], ['funds', 'funds', 'bank'], ['freedom', 'cc', 'card'], ['savor', 'cc2', 'card']];
@@ -44,8 +44,9 @@ function loadInputs(folder, owed) {
   return { inputs };
 }
 
-// Pure. Returns { data, removed, detached, added } and never changes `data`.
-function rebuild(data, inputs) {
+// Pure. Returns { data, removed, detached, added, nickInfo } and never changes `data`.
+// nicks = tidied nickname rules (optional): an entry whose original bank text fits a rule gets that rule's name.
+function rebuild(data, inputs, nicks) {
   const nd = JSON.parse(JSON.stringify(data));
   const five = new Set(inputs.map((i) => i.accountId));
   const old = Array.isArray(nd.transactions) ? nd.transactions : [];
@@ -55,19 +56,26 @@ function rebuild(data, inputs) {
   let detached = 0;
   for (const t of keep) if (t && t.linkedId && gone.has(t.linkedId)) { delete t.linkedId; delete t.transferId; t.note = (t.note ? t.note + ' | ' : '') + 'its transfer partner was replaced by bank rows'; detached++; }
   const added = [];
+  const usedNicks = new Set();
+  let nicknamed = 0;
   for (const inp of inputs) {
     const a = nd.accounts.find((x) => x && x.id === inp.accountId);
     if (!a) throw new Error('the tracker file has no account "' + inp.accountId + '"');
     a.openingCents = inp.opening.openingCents; a.openingDate = inp.opening.openingDate;
     inp.chrono.forEach((r, i) => {
-      const e = { id: 'b-' + inp.accountId + '-' + pad(i + 1), accountId: inp.accountId, date: r.date, amountCents: r.amountCents, description: cleanDescription(r.description), bankText: String(r.description).slice(0, 300), type: 'transaction', source: 'bank' };
+      const bankText = String(r.description).slice(0, 300);
+      const nick = nicks ? NK.pick(nicks, bankText, r.amountCents) : null;
+      if (nick) { usedNicks.add(nick); nicknamed++; }
+      const e = { id: 'b-' + inp.accountId + '-' + pad(i + 1), accountId: inp.accountId, date: r.date, amountCents: r.amountCents, description: nick ? nick.show : cleanDescription(r.description), bankText, type: 'transaction', source: 'bank' };
       if (r.type) e.bankType = r.type;
       if (r.category) e.category = r.category;
       added.push(e);
     });
   }
   nd.transactions = keep.concat(added);
-  return { data: nd, removed, detached, added };
+  let nickInfo = null;
+  if (nicks && nicks.length) { nd.nicknames = JSON.parse(JSON.stringify(nicks)); nickInfo = { entries: nicknamed, rules: nicks.length, unused: nicks.filter((x) => !usedNicks.has(x)).length }; }
+  return { data: nd, removed, detached, added, nickInfo };
 }
 
 // Checks the rebuilt ledger against the bank. Pure.
@@ -99,7 +107,7 @@ function preview(data, folder, owed, opts) {
   const o = opts || {};
   const li = loadInputs(folder, owed);
   if (li.error) return { error: li.error };
-  const rb = rebuild(data, li.inputs);
+  const rb = rebuild(data, li.inputs, o.nicknames);
   const lk = K.linkTransfers(rb.data);
   const lp = N.applyLoanPayments(lk.data, o.loanPayments || []);
   let cur = lp.data;
@@ -130,6 +138,7 @@ function render(p) {
   }
   L2.push('old entries removed (to be saved in a log): ' + p.rebuilt.removed.length + ' | other-account entries whose partner was replaced and are now detached: ' + p.rebuilt.detached);
   const names = (o) => Object.keys(o).sort().map((k) => k + ' ' + o[k]).join(', ');
+  if (p.rebuilt.nickInfo) L2.push('nicknames: ' + p.rebuilt.nickInfo.entries + ' new entries named by ' + (p.rebuilt.nickInfo.rules - p.rebuilt.nickInfo.unused) + ' of ' + p.rebuilt.nickInfo.rules + ' rules' + (p.rebuilt.nickInfo.unused ? ' (' + p.rebuilt.nickInfo.unused + ' rule(s) matched nothing)' : ''));
   L2.push('transfers linked: ' + p.link.pairs + (p.link.pairs ? ' (' + names(p.link.summary) + ')' : '') + ' | transfer-looking rows with no partner: ' + (Object.keys(p.link.unpaired).length ? names(p.link.unpaired) : 'none') + ' | ambiguous pairings: ' + p.link.ambiguous);
   if (p.loans.applied.length || p.loans.errors.length) L2.push('loan payments linked: ' + p.loans.applied.length + ' (' + p.loans.applied.filter((x) => x.created).length + ' added, ' + p.loans.applied.filter((x) => !x.created).length + ' already on the loan)' + p.loans.errors.map((e) => ' | PROBLEM: ' + e).join(''));
   for (const x of p.external) { const a = p.data.accounts.find((q) => q.id === x.id); L2.push((a ? a.name : x.id) + ': ' + x.pairs + ' entries linked to bank rows, ' + x.left.length + ' left alone'); }
@@ -152,9 +161,9 @@ module.exports = { cleanDescription, loadInputs, rebuild, prove, preview, parseL
 
 if (require.main === module) {
   const a = process.argv.slice(2);
-  const flagValue = (x, i) => ['--owed', '--loan-payment', '--link', '--write'].includes(a[i - 1]);
+  const flagValue = (x, i) => ['--owed', '--loan-payment', '--link', '--write', '--nicknames-from'].includes(a[i - 1]);
   const pos = a.filter((x, i) => !x.startsWith('--') && !flagValue(x, i));
-  if (pos.length < 2) { console.log('Usage: node bankbuild.js <v2-file.json> <csv-folder> --owed freedom=0 --owed savor=0 [--loan-payment car_loan:2026-11-06:2500] [--link brex] [--unpaired] [--write new-file.json]'); process.exit(2); }
+  if (pos.length < 2) { console.log('Usage: node bankbuild.js <v2-file.json> <csv-folder> --owed freedom=0 --owed savor=0 [--loan-payment car_loan:2026-11-06:2500] [--link brex] [--unpaired] [--nicknames-from file.json] [--write new-file.json]'); process.exit(2); }
   const loanPayments = [], external = [];
   for (let i = 0; i < a.length; i++) {
     if (a[i] === '--loan-payment') { const lp = parseLoanPayment(a[i + 1]); if (!lp) { console.log('Could not read --loan-payment ' + a[i + 1] + '  (use loan:YYYY-MM-DD:amount, for example car_loan:2026-11-06:2500)'); process.exit(2); } loanPayments.push(lp); }
@@ -166,7 +175,18 @@ if (require.main === module) {
   if (owed.__bad) { console.log('Could not read --owed value(s): ' + owed.__bad.join(', ')); process.exit(2); }
   let data;
   try { data = M.loadTracker(pos[0]); } catch (e) { console.log(e.message); process.exit(1); }
-  const p = preview(data, pos[1], owed, { loanPayments, external });
+  let nicknames;
+  const ni = a.indexOf('--nicknames-from');
+  if (ni >= 0) {
+    if (!a[ni + 1] || a[ni + 1].startsWith('--')) { console.log('--nicknames-from needs a file name, for example --nicknames-from D:\\path\\my-copy.json'); process.exit(2); }
+    let nf;
+    try { nf = JSON.parse(fs.readFileSync(a[ni + 1], 'utf8')); } catch (e) { console.log('Could not read the nicknames file (' + (e && e.code ? e.code : 'not valid JSON') + ')'); process.exit(2); }
+    const tr = NK.tidyRules(nf && nf.nicknames);
+    if (!tr.ok) { console.log('The nickname list in that file is not usable:\n' + tr.errors.map((x) => '  nickname ' + x.index + ': ' + x.error).join('\n')); process.exit(2); }
+    if (!tr.rules.length) { console.log('That file has no nicknames. Add some in Settings first, or leave out --nicknames-from.'); process.exit(2); }
+    nicknames = tr.rules;
+  }
+  const p = preview(data, pos[1], owed, { loanPayments, external, nicknames });
   console.log(render(p));
   if (a.includes('--unpaired')) console.log(renderUnpaired(p));
   if (wi >= 0) {
