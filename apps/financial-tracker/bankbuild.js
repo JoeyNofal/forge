@@ -27,7 +27,7 @@ function cleanDescription(text) {
 }
 
 // folder -> inputs (one per account) or { error }
-function loadInputs(folder, owed) {
+function loadInputs(folder, owed, zero) {
   const inputs = [];
   for (const [name, accountId, kind] of PLAN) {
     let text;
@@ -35,11 +35,11 @@ function loadInputs(folder, owed) {
     const p = B.parseBankCsv(text);
     if (!p.format) return { error: name + '.csv: ' + p.problems[0].reason };
     if (p.problems.length || p.skipped.length) return { error: name + '.csv has ' + p.problems.length + ' problem row(s) and ' + p.skipped.length + ' skipped row(s) - fix these first' };
-    const opening = kind === 'bank' ? O.openingFromBalances(p.rows) : O.openingFromOwed(p.rows, owed[name]);
-    if (opening.error) return { error: name + '.csv: ' + opening.error + (opening.error === 'needs --owed' ? ' (add --owed ' + name + '=<amount>)' : '') };
+    const opening = kind === 'bank' ? O.openingFromBalances(p.rows) : O.cardOpening(p.rows, name, owed, zero);
+    if (opening.error) return { error: name + '.csv: ' + opening.error + (opening.error === 'needs --owed' ? ' (add --owed ' + name + '=<amount> or --owed-zero-after ' + name + '=last-payment)' : '') };
     if (kind === 'bank' && !opening.matches) return { error: name + '.csv: its running balance does not add up (file incomplete?)' };
     const newestFirst = p.rows.length < 2 || p.rows[0].date >= p.rows[p.rows.length - 1].date;
-    inputs.push({ name, accountId, kind, rows: p.rows, opening, chrono: newestFirst ? p.rows.slice().reverse() : p.rows.slice(), owed: kind === 'card' ? owed[name] : null });
+    inputs.push({ name, accountId, kind, rows: p.rows, opening, chrono: newestFirst ? p.rows.slice().reverse() : p.rows.slice(), owed: kind === 'card' ? opening.endCents : null, assumed: opening.assumed || null });
   }
   return { inputs };
 }
@@ -105,7 +105,7 @@ function prove(newData, inputs) {
 // opts: { loanPayments: [{loanId, date, cents, fromId}], external: ['brex'] }
 function preview(data, folder, owed, opts) {
   const o = opts || {};
-  const li = loadInputs(folder, owed);
+  const li = loadInputs(folder, owed, o.zeroAfter);
   if (li.error) return { error: li.error };
   const rb = rebuild(data, li.inputs, o.nicknames);
   const lk = K.linkTransfers(rb.data);
@@ -135,6 +135,7 @@ function render(p) {
     const was = p.rebuilt.removed.filter((t) => t.accountId === a.id).length;
     L2.push(a.name + ' (' + a.id + '): ' + a.rows + ' bank rows replace ' + was + ' old entries | starts ' + (a.kind === 'bank' ? money(inp.opening.openingCents) : 'owing ' + money(inp.opening.openingCents)) + ' on ' + inp.opening.openingDate);
     L2.push('  ' + (a.kind === 'bank' ? 'balance matches the bank at the end of ' + (a.days - a.mismatches.length) + ' of ' + a.days + ' days' : 'ends owing ' + money(inp.owed) + ': ' + (a.endOk ? 'OK' : 'WRONG')) + (a.mismatches.length ? '  <-- ' + a.mismatches.length + ' MISMATCH(ES), first on ' + a.mismatches[0].date + ' (bank ' + money(a.mismatches[0].bank) + ', ledger ' + (a.mismatches[0].ledger === null ? 'none' : money(a.mismatches[0].ledger)) + ')' : ''));
+    if (inp && inp.assumed) L2.push('  (assumed $0 owed right after ' + (inp.assumed.auto ? 'the last payment on ' : '') + inp.assumed.afterDate + '; the ' + inp.assumed.rowsAfter + ' row(s) since then add up to what you owe now)');
   }
   L2.push('old entries removed (to be saved in a log): ' + p.rebuilt.removed.length + ' | other-account entries whose partner was replaced and are now detached: ' + p.rebuilt.detached);
   const names = (o) => Object.keys(o).sort().map((k) => k + ' ' + o[k]).join(', ');
@@ -161,7 +162,7 @@ module.exports = { cleanDescription, loadInputs, rebuild, prove, preview, parseL
 
 if (require.main === module) {
   const a = process.argv.slice(2);
-  const flagValue = (x, i) => ['--owed', '--loan-payment', '--link', '--write', '--nicknames-from'].includes(a[i - 1]);
+  const flagValue = (x, i) => ['--owed', '--owed-zero-after', '--loan-payment', '--link', '--write', '--nicknames-from'].includes(a[i - 1]);
   const pos = a.filter((x, i) => !x.startsWith('--') && !flagValue(x, i));
   if (pos.length < 2) { console.log('Usage: node bankbuild.js <v2-file.json> <csv-folder> --owed freedom=0 --owed savor=0 [--loan-payment car_loan:2026-11-06:2500] [--link brex] [--unpaired] [--nicknames-from file.json] [--write new-file.json]'); process.exit(2); }
   const loanPayments = [], external = [];
@@ -173,6 +174,8 @@ if (require.main === module) {
   if (wi >= 0 && (!a[wi + 1] || a[wi + 1].startsWith('--'))) { console.log('--write needs a new file name, for example --write D:\\path\\new-v2.json'); process.exit(2); }
   const owed = O.parseOwed(a);
   if (owed.__bad) { console.log('Could not read --owed value(s): ' + owed.__bad.join(', ')); process.exit(2); }
+  const zeroAfter = O.parseZeroAfter(a);
+  if (zeroAfter.__bad) { console.log('Could not read --owed-zero-after value(s): ' + zeroAfter.__bad.join(', ') + '  (use name=last-payment or name=YYYY-MM-DD)'); process.exit(2); }
   let data;
   try { data = M.loadTracker(pos[0]); } catch (e) { console.log(e.message); process.exit(1); }
   let nicknames;
@@ -186,7 +189,7 @@ if (require.main === module) {
     if (!tr.rules.length) { console.log('That file has no nicknames. Add some in Settings first, or leave out --nicknames-from.'); process.exit(2); }
     nicknames = tr.rules;
   }
-  const p = preview(data, pos[1], owed, { loanPayments, external, nicknames });
+  const p = preview(data, pos[1], owed, { loanPayments, external, nicknames, zeroAfter });
   console.log(render(p));
   if (a.includes('--unpaired')) console.log(renderUnpaired(p));
   if (wi >= 0) {
