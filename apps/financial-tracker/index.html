@@ -2321,7 +2321,10 @@ Views.ledgers = {
   render() {
     let acct = Views.ledgers.currentAccount;
     if (App.v2Raw) { const open = App.accountRows(); if (open.length && !open.some(a => a.id === acct)) { acct = open[0].id; Views.ledgers.currentAccount = acct; } }
-    const txns = App.data.transactions.filter(t=>t.accountId===acct).sort((a,b)=>new Date(b.date)-new Date(a.date));
+    const own = App.data.transactions.filter(t=>t.accountId===acct);
+    // v2 entries arrive in running-balance order (oldest first, same-day entries in the order they happened), so the
+    // reverse is exactly newest first and the TOP row always shows the current balance. Old v1 files keep their order.
+    const txns = App.v2Raw ? own.slice().reverse() : own.sort((a,b)=>new Date(b.date)-new Date(a.date));
     const mig = (App.data.migrationEntries || []).filter(t=>t.accountId===acct);
     const migTotal = mig.reduce((s,t)=>s+t.amount,0);
     const migRow = !mig.length ? '' : `
