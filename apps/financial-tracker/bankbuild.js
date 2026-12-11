@@ -92,7 +92,7 @@ function prove(newData, inputs) {
         if (mine !== bal) r.mismatches.push({ date: d, bank: bal, ledger: mine });
       }
     } else {
-      const lastDate = inp.chrono[inp.chrono.length - 1].date;
+      const lastDate = inp.opening.lastDate;   // the LATEST date in the file (the last row listed can have an older transaction date)
       r.endOk = L.balanceCents(newData, inp.accountId, lastDate) === inp.owed;
       r.days = 1;
     }
