@@ -127,7 +127,7 @@ function render(r) {
   return L.join('\n');
 }
 
-module.exports = { openingFromBalances, openingFromOwed, parseOwed, isPaymentRow, parseZeroAfter, owedFromZeroAfter, cardOpening, analyze, render, FILES };
+module.exports = { openingFromBalances, openingFromOwed, parseOwed, isPaymentRow, validDate, parseZeroAfter, owedFromZeroAfter, cardOpening, analyze, render, FILES };
 
 if (require.main === module) {
   const a = process.argv.slice(2);
