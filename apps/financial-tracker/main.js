@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const ds = require('./datastore.js');
 const { DataSession, readDotEnvValue, pickDataPath } = require('./session.js');
+const { installedEnvFile } = require('./installedenv.js');
 
 let mainWindow = null;
 let session = null;
@@ -9,7 +10,8 @@ let allowClose = false;
 
 // ── Where is the data file? ──
 // 0) a --data-file launch option (for testing on a copy)
-// 1) FINANCIAL_DATA_PATH in the FORGE shared\.env file (the same setting ASSET uses), or a .env in the repo root
+// 1) FINANCIAL_DATA_PATH in the FORGE shared\.env file (the same setting ASSET uses), or a .env in the repo root.
+//    An INSTALLED app cannot find those by counting up folders, so it also reads the real FORGE shared\.env (see installedenv.js).
 // 2) FINANCIAL_DATA_PATH as a Windows system variable
 // 3) Documents\FinancialTracker\financial-tracker-data.json
 // If the file is not there, the app says so. It never invents a new empty file by itself.
@@ -31,7 +33,8 @@ function configuredDataPath() {
   // FORGE keeps its settings in shared\.env (that is where ASSET reads them); a .env in the repo root also works.
   const repoRoot = path.join(__dirname, '..', '..');
   const fromEnvFile = readDotEnvValue(path.join(repoRoot, 'shared', '.env'), 'FINANCIAL_DATA_PATH')
-    || readDotEnvValue(path.join(repoRoot, '.env'), 'FINANCIAL_DATA_PATH');
+    || readDotEnvValue(path.join(repoRoot, '.env'), 'FINANCIAL_DATA_PATH')
+    || (app.isPackaged ? readDotEnvValue(installedEnvFile(process.env), 'FINANCIAL_DATA_PATH') : null);
   return pickDataPath(fromEnvFile, process.env, defaultDataPath());
 }
 

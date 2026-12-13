@@ -45,14 +45,14 @@ function setupCase(opts) {
   const base = path.join(root, 'k' + (caseN++));
   const appDir = path.join(base, 'apps', 'financial-tracker');
   fs.mkdirSync(appDir, { recursive: true });
-  for (const f of ['main.js', 'datastore.js', 'session.js']) fs.copyFileSync(path.join(here, f), path.join(appDir, f));
+  for (const f of ['main.js', 'datastore.js', 'session.js', 'installedenv.js']) fs.copyFileSync(path.join(here, f), path.join(appDir, f));
   const docs = path.join(base, 'Documents'); fs.mkdirSync(docs);
   if (opts.envLine !== undefined) fs.writeFileSync(path.join(base, '.env'), opts.envLine);
   if (opts.sharedEnvLine !== undefined) { fs.mkdirSync(path.join(base, 'shared')); fs.writeFileSync(path.join(base, 'shared', '.env'), opts.sharedEnvLine); }
   const sent = [], winHandlers = {}, wcHandlers = {}, ipc = {}, timers = [], opened = [];
   let closeCalls = 0, closedNow = 0;
   const electron = {
-    app: { getPath: () => docs, getVersion: () => '9.9.9', whenReady: () => Promise.resolve(), on() {}, quit() {} },
+    app: { isPackaged: !!opts.packaged, getPath: () => docs, getVersion: () => '9.9.9', whenReady: () => Promise.resolve(), on() {}, quit() {} },
     BrowserWindow: class {
       constructor(o) { this.opts = o; this.webContents = { send: (c, p) => sent.push([c, p]), on: (e, cb) => { wcHandlers[e] = cb; } }; BrowserWindow.last = this; }
       loadFile() {}
@@ -73,7 +73,8 @@ function setupCase(opts) {
   global.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
   const argvBackup = process.argv; process.argv = ['electron', '.'].concat(opts.argv || []);
   const envBackup = process.env.FINANCIAL_DATA_PATH; if (opts.sysEnv !== undefined) process.env.FINANCIAL_DATA_PATH = opts.sysEnv; else delete process.env.FINANCIAL_DATA_PATH;
-  const restoreEnv = () => { process.argv = argvBackup; if (envBackup === undefined) delete process.env.FINANCIAL_DATA_PATH; else process.env.FINANCIAL_DATA_PATH = envBackup; };
+  const forgeBackup = process.env.FORGE_ENV_FILE; if (opts.forgeEnv !== undefined) process.env.FORGE_ENV_FILE = opts.forgeEnv; else delete process.env.FORGE_ENV_FILE;
+  const restoreEnv = () => { process.argv = argvBackup; if (envBackup === undefined) delete process.env.FINANCIAL_DATA_PATH; else process.env.FINANCIAL_DATA_PATH = envBackup; if (forgeBackup === undefined) delete process.env.FORGE_ENV_FILE; else process.env.FORGE_ENV_FILE = forgeBackup; };
   try { require(path.join(appDir, 'main.js')); } finally { Module._load = origLoad; }  // the fake setTimeout stays installed so we can see the 3-second close fallback
   return { restoreEnv, base, docs, sent, ipc, timers, opened, electron, winHandlers, wcHandlers, closes: () => ({ closeCalls, closedNow }) };
 }
@@ -152,6 +153,36 @@ const last = (c, ch) => { const m = c.sent.filter(x => x[0] === ch); return m.le
   c = setupCase({ sharedEnvLine: 'FINANCIAL_DATA_PATH=' + sh + '\n', sysEnv: stale });
   await start(c);
   check('L2 shared\\.env beats a stale Windows variable', last(c, 'initial-data').path === sh);
+
+  // ---------- L2: an INSTALLED app reads the real FORGE shared\.env ----------
+  // (every installed case names its own FORGE_ENV_FILE, so these tests can never read your real file)
+  const fe = path.join(root, 'forge-env.env'); fs.writeFileSync(fe, 'GEMINI_API_KEY=x\nFINANCIAL_DATA_PATH=' + sh + '\n');
+  const feNone = path.join(root, 'forge-env-nosetting.env'); fs.writeFileSync(feNone, 'GEMINI_API_KEY=x\n');
+  c = setupCase({ packaged: true, forgeEnv: fe });
+  await start(c);
+  check('L2 installed app: reads FINANCIAL_DATA_PATH from the FORGE .env file', last(c, 'initial-data') && last(c, 'initial-data').path === sh);
+  c = setupCase({ packaged: false, forgeEnv: fe });
+  await start(c);
+  check('L2 NOT installed (run from the repo): the FORGE .env file is ignored, so the Documents fallback shows "missing"', last(c, 'initial-data') === null && last(c, 'load-problem') && last(c, 'load-problem').state === 'missing');
+  c = setupCase({ packaged: true, forgeEnv: fe, sharedEnvLine: 'FINANCIAL_DATA_PATH=' + data + '\n' });
+  await start(c);
+  check('L2 installed app: a shared\\.env found next to the app still wins', last(c, 'initial-data').path === data);
+  c = setupCase({ packaged: true, forgeEnv: fe, sysEnv: stale });
+  await start(c);
+  check('L2 installed app: the FORGE .env file beats a stale Windows variable', last(c, 'initial-data').path === sh);
+  c = setupCase({ packaged: true, forgeEnv: feNone, sysEnv: data });
+  await start(c);
+  check('L2 installed app: FORGE .env without the setting -> the Windows variable is used', last(c, 'initial-data').path === data);
+  c = setupCase({ packaged: true, forgeEnv: feNone });
+  await start(c);
+  check('L2 installed app: no setting anywhere -> Documents fallback, "missing" screen, nothing created', last(c, 'load-problem') && last(c, 'load-problem').state === 'missing' && !fs.existsSync(path.join(c.docs, 'FinancialTracker')));
+  c = setupCase({ packaged: true, forgeEnv: path.join(root, 'no-such-forge.env') });
+  await start(c);
+  check('L2 installed app: FORGE .env file not there -> "missing" screen (no crash)', last(c, 'load-problem') && last(c, 'load-problem').state === 'missing');
+  const viaArg2 = path.join(root, 'viaArg2.json'); fs.writeFileSync(viaArg2, good(2));
+  c = setupCase({ packaged: true, forgeEnv: fe, argv: ['--data-file', viaArg2] });
+  await start(c);
+  check('L2 installed app: --data-file still beats the FORGE .env file', last(c, 'initial-data').path === viaArg2);
 
   // ---------- L2: --data-file launch option ----------
   const viaArg = path.join(root, 'viaarg.json'); fs.writeFileSync(viaArg, good(7));
