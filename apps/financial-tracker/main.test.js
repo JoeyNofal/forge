@@ -49,15 +49,18 @@ function setupCase(opts) {
   const docs = path.join(base, 'Documents'); fs.mkdirSync(docs);
   if (opts.envLine !== undefined) fs.writeFileSync(path.join(base, '.env'), opts.envLine);
   if (opts.sharedEnvLine !== undefined) { fs.mkdirSync(path.join(base, 'shared')); fs.writeFileSync(path.join(base, 'shared', '.env'), opts.sharedEnvLine); }
-  const sent = [], winHandlers = {}, wcHandlers = {}, ipc = {}, timers = [], opened = [];
-  let closeCalls = 0, closedNow = 0;
+  const sent = [], winHandlers = {}, wcHandlers = {}, appHandlers = {}, ipc = {}, timers = [], opened = [];
+  let closeCalls = 0, closedNow = 0, lockAsked = 0, quitCalls = 0, focusCalls = 0, restoreCalls = 0;
   const electron = {
-    app: { isPackaged: !!opts.packaged, getPath: () => docs, getVersion: () => '9.9.9', whenReady: () => Promise.resolve(), on() {}, quit() {} },
+    app: { isPackaged: !!opts.packaged, getPath: () => docs, getVersion: () => '9.9.9', whenReady: () => Promise.resolve(), on(e, cb) { appHandlers[e] = cb; }, quit() { quitCalls++; }, requestSingleInstanceLock: () => { lockAsked++; return opts.lock !== false; } },
     BrowserWindow: class {
       constructor(o) { this.opts = o; this.webContents = { send: (c, p) => sent.push([c, p]), on: (e, cb) => { wcHandlers[e] = cb; } }; BrowserWindow.last = this; }
       loadFile() {}
       on(e, cb) { winHandlers[e] = cb; }
       isDestroyed() { return false; }
+      isMinimized() { return !!opts.minimized; }
+      restore() { restoreCalls++; }
+      focus() { focusCalls++; }
       close() { closeCalls++; const ev = { prevented: false, preventDefault() { this.prevented = true; } }; winHandlers.close && winHandlers.close(ev); if (!ev.prevented) closedNow++; }
       static getAllWindows() { return [BrowserWindow.last]; }
     },
@@ -76,7 +79,7 @@ function setupCase(opts) {
   const forgeBackup = process.env.FORGE_ENV_FILE; if (opts.forgeEnv !== undefined) process.env.FORGE_ENV_FILE = opts.forgeEnv; else delete process.env.FORGE_ENV_FILE;
   const restoreEnv = () => { process.argv = argvBackup; if (envBackup === undefined) delete process.env.FINANCIAL_DATA_PATH; else process.env.FINANCIAL_DATA_PATH = envBackup; if (forgeBackup === undefined) delete process.env.FORGE_ENV_FILE; else process.env.FORGE_ENV_FILE = forgeBackup; };
   try { require(path.join(appDir, 'main.js')); } finally { Module._load = origLoad; }  // the fake setTimeout stays installed so we can see the 3-second close fallback
-  return { restoreEnv, base, docs, sent, ipc, timers, opened, electron, winHandlers, wcHandlers, closes: () => ({ closeCalls, closedNow }) };
+  return { restoreEnv, base, docs, sent, ipc, timers, opened, electron, winHandlers, wcHandlers, appHandlers, closes: () => ({ closeCalls, closedNow }), counts: () => ({ lockAsked, quitCalls, focusCalls, restoreCalls }) };
 }
 const tick = () => new Promise(r => setImmediate(r));
 const good = (k) => JSON.stringify({ accounts: { vault: 1 }, transactions: Array.from({ length: k === undefined ? 3 : k }, (_, i) => ({ id: 'a' + i, amount: i })), settings: {} });
@@ -183,6 +186,40 @@ const last = (c, ch) => { const m = c.sent.filter(x => x[0] === ch); return m.le
   c = setupCase({ packaged: true, forgeEnv: fe, argv: ['--data-file', viaArg2] });
   await start(c);
   check('L2 installed app: --data-file still beats the FORGE .env file', last(c, 'initial-data').path === viaArg2);
+
+  // ---------- L2: only one copy of the app at a time ----------
+  data = path.join(root, 'single.json'); fs.writeFileSync(data, good(2));
+  c = setupCase({ envLine: 'FINANCIAL_DATA_PATH=' + data + '\n' });
+  await start(c);
+  check('L2 normal launch: asks for the one-copy lock once, does not quit, opens its window', c.counts().lockAsked === 1 && c.counts().quitCalls === 0 && !!c.electron.BrowserWindow.last && last(c, 'initial-data') !== null);
+  check('L2 normal launch: listens for a second launch', typeof c.appHandlers['second-instance'] === 'function');
+  c.appHandlers['second-instance']();
+  check('L2 a second launch brings the open window forward (no restore when it is not minimized)', c.counts().focusCalls === 1 && c.counts().restoreCalls === 0);
+  c.appHandlers['second-instance']();
+  check('L2 a second launch again: focus again', c.counts().focusCalls === 2);
+  const cm = setupCase({ envLine: 'FINANCIAL_DATA_PATH=' + data + '\n', minimized: true });
+  await start(cm);
+  cm.appHandlers['second-instance']();
+  check('L2 a second launch restores a minimized window, then focuses it', cm.counts().restoreCalls === 1 && cm.counts().focusCalls === 1);
+  const cc = setupCase({ envLine: 'FINANCIAL_DATA_PATH=' + data + '\n' });
+  await start(cc);
+  cc.winHandlers.closed();
+  let noThrow = true; try { cc.appHandlers['second-instance'](); } catch (e) { noThrow = false; }
+  check('L2 a second launch after the window is gone does nothing and does not crash', noThrow && cc.counts().focusCalls === 0);
+  const c2 = setupCase({ envLine: 'FINANCIAL_DATA_PATH=' + data + '\n', lock: false });
+  await tick(); await tick(); c2.restoreEnv();
+  check('L2 second copy (lock refused): quits at once', c2.counts().lockAsked === 1 && c2.counts().quitCalls === 1);
+  check('L2 second copy: opens no window, sends nothing, never reads the data file', !c2.electron.BrowserWindow.last && c2.sent.length === 0);
+  check('L2 second copy: listens for nothing and creates nothing in Documents', c2.appHandlers['second-instance'] === undefined && fs.readdirSync(c2.docs).length === 0);
+  const ca = setupCase({ argv: ['--data-file', data] });
+  await start(ca);
+  check('L2 --data-file launch is exempt: no lock asked, no quit, window opens', ca.counts().lockAsked === 0 && ca.counts().quitCalls === 0 && last(ca, 'initial-data') !== null);
+  check('L2 --data-file launch: does not listen for second launches', ca.appHandlers['second-instance'] === undefined);
+  const cb = setupCase({ argv: ['--data-file=' + data], lock: false });
+  await start(cb);
+  check('L2 --data-file=PATH launch is exempt too (even if another copy runs)', cb.counts().lockAsked === 0 && cb.counts().quitCalls === 0 && last(cb, 'initial-data') !== null);
+  check('L1 window title starts as Copper', c.electron.BrowserWindow.last.opts.title === 'Copper');
+  check('L1 main.js uses the single-copy lock and the second-instance event', /requestSingleInstanceLock\(\)/.test(rd('main.js')) && /'second-instance'/.test(rd('main.js')));
 
   // ---------- L2: --data-file launch option ----------
   const viaArg = path.join(root, 'viaarg.json'); fs.writeFileSync(viaArg, good(7));

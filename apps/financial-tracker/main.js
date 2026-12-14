@@ -63,7 +63,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js')
     },
     icon: path.join(__dirname, 'icon.png'),
-    title: 'Vault — Financial Tracker'
+    title: 'Copper'
   });
 
   mainWindow.loadFile('index.html');
@@ -81,11 +81,25 @@ function createWindow() {
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
-app.whenReady().then(() => {
-  session = new DataSession(configuredDataPath());
-  createWindow();
-  mainWindow.webContents.on('did-finish-load', sendLoadState);
-});
+// Only ONE copy of the app may run: two windows on one data file would overwrite each other's saves.
+// A launch with --data-file (used to test on a copy) is exempt. A second launch just brings the first window forward.
+function focusMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+}
+const singleCopy = !dataPathFromArgs(process.argv);
+const gotLock = singleCopy ? app.requestSingleInstanceLock() : true;
+if (!gotLock) {
+  app.quit();
+} else {
+  if (singleCopy) app.on('second-instance', focusMainWindow);
+  app.whenReady().then(() => {
+    session = new DataSession(configuredDataPath());
+    createWindow();
+    mainWindow.webContents.on('did-finish-load', sendLoadState);
+  });
+}
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) { allowClose = false; createWindow(); } });
