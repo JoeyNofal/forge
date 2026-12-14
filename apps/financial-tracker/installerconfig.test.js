@@ -20,6 +20,18 @@ check('L1 never asks for administrator rights', n.allowElevation === false);
 check('L1 Desktop and Start Menu shortcuts named Copper', n.createDesktopShortcut === true && n.createStartMenuShortcut === true && n.shortcutName === 'Copper');
 check('L1 appId is set', typeof b.appId === 'string' && b.appId.length > 5);
 
+// ---------- L1: tool versions ----------
+const dev = pkg.devDependencies || {};
+const exact = (v) => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v);
+check('L1 Electron is pinned to one exact version (no ^ or ~)', exact(dev.electron), String(dev.electron));
+check('L1 Electron is a supported line (43 or newer)', exact(dev.electron) && Number(dev.electron.split('.')[0]) >= 43, String(dev.electron));
+check('L1 electron-builder (makes the installer) is installed and pinned exactly', exact(dev['electron-builder']), String(dev['electron-builder']));
+check('L1 the app has no run-time packages (the installer ships only the listed files)', !pkg.dependencies || Object.keys(pkg.dependencies).length === 0);
+let lock = null; try { lock = JSON.parse(rd('package-lock.json')); } catch (e) { /* checked below */ }
+const lp = (lock && lock.packages) || {};
+check('L1 package-lock.json matches the pinned Electron', !!(lp['node_modules/electron'] && lp['node_modules/electron'].version === dev.electron), String(lp['node_modules/electron'] && lp['node_modules/electron'].version));
+check('L1 package-lock.json matches the pinned electron-builder', !!(lp['node_modules/electron-builder'] && lp['node_modules/electron-builder'].version === dev['electron-builder']));
+
 // ---------- L1: the icon ----------
 const iconPath = path.join(here, 'icon.png');
 check('L1 icon.png exists', fs.existsSync(iconPath));
