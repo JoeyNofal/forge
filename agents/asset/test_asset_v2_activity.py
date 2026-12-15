@@ -2,7 +2,7 @@
 ASSET v2 activity - L1 (static) + L2 (smoke) + L4 (sustained) + L5 (extreme) for the spending summary and
 the recent transactions tool reading Financial Tracker v2 files.
 Synthetic data throughout - NEVER touches Youssef's real financial-tracker-data.json.
-OLD FILES: the exact code of both tools from before v2 support (read from git commit dcf5784) is run side by side with the
+OLD FILES: the exact code of both tools from before v2 support (read from git commit 67e2259) is run side by side with the
 new code on 300 random old-format files; the output must be IDENTICAL.
 Run from the repo root:  python -m agents.asset.test_asset_v2_activity
 """
@@ -19,8 +19,8 @@ def check(name, cond, detail=""):
     results.append((status, name, detail))
     print(f"[{status}] {name}" + (f" - {detail}" if detail and status == "FAIL" else ""))
 
-# The code of both tools exactly as it was BEFORE v2 support, read from git (commit dcf5784 is permanent history).
-_OLD_COMMIT = "dcf5784"
+# The code of both tools exactly as it was BEFORE v2 support, read from git (commit 67e2259 in the current history; if the history is ever rewritten again, update this id).
+_OLD_COMMIT = "67e2259"
 def _old_function_source(name):
     p = subprocess.run(["git", "show", f"{_OLD_COMMIT}:agents/asset/asset_tools.py"], capture_output=True, text=True, encoding="utf-8", cwd=os.path.abspath("."))
     if p.returncode != 0 or not p.stdout:

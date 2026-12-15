@@ -38,15 +38,34 @@ import os
 from datetime import datetime, date, timedelta
 from collections import defaultdict
 
+from dotenv import dotenv_values
+
 from shared import financial_v2, monthly_cost
 
-# D:\Projects\Financial Tracker\FinancialTracker\financial-tracker-data.json
-# on Youssef's machine — the real file the actual Financial Tracker app
-# writes to. FORGE only ever reads it.
-FINANCIAL_DATA_PATH = os.getenv(
-    "FINANCIAL_DATA_PATH",
-    r"D:\Projects\Financial Tracker\FinancialTracker\financial-tracker-data.json",
-)
+# Where the Financial Tracker's data file is. FORGE only ever reads it.
+# The setting lives in FORGE's own shared/.env file (FINANCIAL_DATA_PATH). It is read from THAT file by
+# name, so the answer never depends on which module was imported first (this module cannot rely on
+# someone else having loaded the .env already). The .env wins over a stale Windows variable (Lesson #12).
+# Only if neither is set does it fall back to the OLD tracker's file (removed when the old app is retired).
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_OLD_TRACKER_FILE = r"D:\Projects\Financial Tracker\FinancialTracker\financial-tracker-data.json"
+
+
+def _configured_data_path(env_file=None, environ=None):
+    """The data file path: shared/.env first, then the process environment, then the old tracker's file.
+    FORGE_ENV_FILE (a full path to a .env file) can point this at another .env, used by tests."""
+    env = os.environ if environ is None else environ
+    path = env_file or (env.get("FORGE_ENV_FILE") or "").strip() or os.path.join(_REPO_ROOT, "shared", ".env")
+    try:
+        from_file = (dotenv_values(path).get("FINANCIAL_DATA_PATH") or "").strip()
+    except (OSError, UnicodeDecodeError) as e:
+        # A settings file that exists but cannot be read must never silently send ASSET to the OLD, stale file.
+        raise RuntimeError(f"ASSET cannot read the settings file {path} ({e}). Fix or remove it; "
+                           "not guessing where the financial data file is.") from e
+    return from_file or (env.get("FINANCIAL_DATA_PATH") or "").strip() or _OLD_TRACKER_FILE
+
+
+FINANCIAL_DATA_PATH = _configured_data_path()
 
 ACCOUNT_NAMES = {
     "vault":    "VAULT (Chase Checking)",

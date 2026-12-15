@@ -2,7 +2,7 @@
 ASSET v2 savings - L1 (static) + L2 (smoke) + L4 (sustained) + L5 (extreme) for the savings rate and the
 emergency fund tools: the Financial Tracker's monthly-cost rules, and the FUNDS account of a version 2 file.
 Synthetic data throughout - NEVER touches Youssef's real financial-tracker-data.json.
-OLD FILES: the exact code of both tools from before this change (read from git commit ed356b3) is run side by
+OLD FILES: the exact code of both tools from before this change (read from git commit aed7329) is run side by
 side with the new code on 300 random old-format files that only use monthly and weekly bills (where the old
 rule was right); the output must be IDENTICAL. Where the old rule was wrong (biweekly, quarterly, yearly,
 finished bills) the new numbers are checked by hand below.
@@ -20,8 +20,8 @@ def check(name, cond, detail=""):
     results.append((status, name, detail))
     print(f"[{status}] {name}" + (f" - {detail}" if detail and status == "FAIL" else ""))
 
-# The code of both tools exactly as it was BEFORE this change, read from git (commit ed356b3 is permanent history).
-_OLD_COMMIT = "ed356b3"
+# The code of both tools exactly as it was BEFORE this change, read from git (commit aed7329 in the current history; if the history is ever rewritten again, update this id).
+_OLD_COMMIT = "aed7329"
 def _old_function_source(name):
     p = subprocess.run(["git", "show", f"{_OLD_COMMIT}:agents/asset/asset_tools.py"], capture_output=True, text=True, encoding="utf-8", cwd=os.path.abspath("."))
     if p.returncode != 0 or not p.stdout:
