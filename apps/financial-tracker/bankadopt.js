@@ -33,7 +33,7 @@ function adopt(data, cls, opts) {
   // 1. the typed entries we can judge
   const typed = new Map();
   for (const t of txns) {
-    if (!t || typeof t !== 'object' || t.id === undefined || t.id === null || !scope.has(t.accountId) || t.source === 'bank' || SKIP_TYPES.has(t.type) || ignore.has(t.id)) continue;
+    if (!t || typeof t !== 'object' || typeof t.id !== 'string' || t.id === '' || !scope.has(t.accountId) || t.source === 'bank' || SKIP_TYPES.has(t.type) || ignore.has(t.id)) continue;
     if (!Number.isSafeInteger(t.amountCents) || dayNum(t.date) === null) continue;
     const a = scope.get(t.accountId);
     if (a.from === null || t.date < a.from) { out.outOfRange++; continue; }

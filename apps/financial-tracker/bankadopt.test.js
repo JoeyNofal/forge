@@ -265,6 +265,8 @@ function bookkeeping(data, cls, res, typedCount) {
   const cyc = mkData([ty('a', 'vault', '2026-11-10', -5000, { linkedId: 'b' }), ty('b', 'flex', '2026-11-10', 5000, { linkedId: 'a' }), ty('c', 'funds', '2026-11-10', 1, { linkedId: 'c' })]);
   check('L5 link cycles and self links do not loop', (() => { try { A.adopt(cyc, I.classify(cyc, { vault: vfile([]), flex: ffile([]) })); return true; } catch (e) { return false; } })());
   const uni = mkData([ty('u', 'vault', '2026-11-10', -1250, { description: 'CAFÉ ☕ 日本' })]);
+  const numId = mkData([ty('good', 'vault', '2026-11-10', -1250), { id: 7, accountId: 'vault', date: '2026-11-10', amountCents: -1250, description: 'old style id', type: 'transaction' }]);
+  check('L5 an entry with a number for an id (not valid in a v2 file) is ignored, never a crash', (() => { try { const r = A.adopt(numId, I.classify(numId, { vault: vfile([['11/11/2026', -12.5, 'X']]) })); return r.merges.length === 1 && r.merges[0].typedId === 'good' && r.review.length === 0; } catch (e) { return false; } })());
   check('L5 unicode entries work', A.adopt(uni, I.classify(uni, { vault: vfile([['11/11/2026', -12.5, 'CAFÉ ☕ 日本']]) })).merges.length === 1);
   check('L5 nearAmount is symmetric and refuses equal, zero and opposite signs', A.nearAmount(-1234, -1243) === A.nearAmount(-1243, -1234) && !A.nearAmount(5, 5) && !A.nearAmount(0, 0) && !A.nearAmount(5, -5) && A.nearAmount(100, 110) && !A.nearAmount(100, 111));
 }
