@@ -149,6 +149,26 @@ const snap = (x) => JSON.stringify(x);
   const r = run(four, { vault: vfile([['11/11/2026', -50, 'OUT']]), flex: ffile([['2026-11-12', 50, 'IN']]) }).res;
   check('two pairs tied together by a shared row: ONE item with all four entries and both rows, nothing merged', r.review.length === 1 && r.review[0].type === 'transfer-pair' && r.review[0].typed.length === 4 && r.review[0].rows.length === 2 && r.merges.length === 0, snap(r.review.map((x) => [x.type, x.typed.length, x.rows.length])) + ' merges ' + r.merges.length);
 }
+// ---------- which rows fit which typed entry (candidates) ----------
+{
+  const cand = (item, id) => item.candidates.find((c) => c.typedId === id).rows;
+  const r1 = run(mkData([ty('t1', 'vault', '2026-11-10', -1250)]), { vault: vfile([['11/11/2026', -12.5, 'A'], ['11/12/2026', -12.5, 'B']]) }).res.review[0];
+  check('candidates: one entry, two exact rows', r1.candidates.length === 1 && cand(r1, 't1').join() === '0,1');
+  const r2 = run(mkData([ty('t1', 'vault', '2026-11-10', -1250), ty('t2', 'vault', '2026-11-20', -1250)]), { vault: vfile([['11/11/2026', -12.5, 'A'], ['11/21/2026', -12.5, 'B'], ['11/12/2026', -12.5, 'C']]) }).res;
+  const item2 = r2.review.find((x) => x.typed.length === 1 && x.typed[0].id === 't1');
+  check('candidates: each entry lists only the rows that fit it', item2 && cand(item2, 't1').length === 2 && item2.rows[cand(item2, 't1')[0]].date <= '2026-11-12' && item2.rows[cand(item2, 't1')[1]].date <= '2026-11-12');
+  const r3 = run(mkData([ty('n1', 'vault', '2026-11-10', -1250), ty('n2', 'vault', '2026-11-11', -1245)]), { vault: vfile([['11/11/2026', -12.4, 'ROW'], ['11/12/2026', -12.35, 'ROW2']]) }).res.review[0];
+  check('candidates: near misses are listed per entry', cand(r3, 'n1').length === 1 && cand(r3, 'n2').length === 2 && r3.rows[cand(r3, 'n1')[0]].amountCents === -1240);
+  const r4 = run(mkData([ty('t1', 'vault', '2026-11-10', -999)]), { vault: vfile([]) }).res.review[0];
+  check('candidates: an entry with no bank row has an empty list', r4.candidates.length === 1 && r4.candidates[0].typedId === 't1' && r4.candidates[0].rows.length === 0);
+  const pr = run(mkData([ty('p1', 'vault', '2026-11-10', -5000, { type: 'transfer', linkedId: 'p2', transferId: 'p1' }), ty('p2', 'flex', '2026-11-10', 5000, { type: 'transfer', linkedId: 'p1', transferId: 'p1' })]), { vault: vfile([['11/11/2026', -50, 'OUT']]), flex: ffile([]) }).res.review[0];
+  check('candidates: a pair lists the row of the half that has one and none for the other', pr.candidates.length === 2 && cand(pr, 'p1').length === 1 && cand(pr, 'p2').length === 0);
+  const sh = run(mkData([ty('s3', 'vault', '2026-11-08', -1250), ty('s2', 'vault', '2026-11-12', -1250), ty('s1', 'vault', '2026-11-14', -1250)]), { vault: vfile([['11/09/2026', -12.5, 'A'], ['11/11/2026', -12.5, 'B'], ['11/13/2026', -12.5, 'C']]) }).res.review[0];
+  check('candidates: an entry lists only ITS OWN fitting rows, not every row of the group', cand(sh, 's3').length === 2 && cand(sh, 's1').length === 2 && cand(sh, 's2').length === 3 && cand(sh, 's3').every((k) => sh.rows[k].date <= '2026-11-11'), snap(sh.candidates));
+  check('candidates: every list is in ascending order', sh.candidates.every((c) => c.rows.every((k, i) => i === 0 || c.rows[i - 1] < k)));
+  const all = run(mkData([ty('a', 'vault', '2026-11-10', -1250), ty('b', 'vault', '2026-11-10', -1250), ty('c', 'vault', '2026-11-02', -4242)]), { vault: vfile([['11/11/2026', -12.5, 'A'], ['11/12/2026', -12.5, 'B']]) }).res;
+  check('candidates: one entry per typed entry in every item, only valid row positions', all.review.every((x) => x.candidates.length === x.typed.length && x.candidates.every((c) => c.rows.every((k) => Number.isInteger(k) && k >= 0 && k < x.rows.length))));
+}
 // ---------- keys ----------
 {
   const d = mkData([ty('t1', 'vault', '2026-11-10', -1250), ty('t2', 'vault', '2026-11-10', -1250), ty('t3', 'vault', '2026-11-02', -4242)]);

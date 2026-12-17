@@ -45,6 +45,7 @@ function adopt(data, cls, opts) {
   const byAmount = new Map();
   for (const [accountId, a] of scope) { const m = new Map(); a.fresh.forEach((r, i) => { if (!m.has(r.amountCents)) m.set(r.amountCents, []); m.get(r.amountCents).push(i); }); byAmount.set(accountId, m); }
   const rowDays = new Map([...scope].map(([id, a]) => [id, a.fresh.map((r) => dayNum(r.date))]));
+  const exact = new Map();   // typed id -> [row index] that fit exactly
   const parent = new Map();
   const find = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
   const add = (x) => { if (!parent.has(x)) parent.set(x, x); };
@@ -56,6 +57,7 @@ function adopt(data, cls, opts) {
       if (Math.abs(dayNum(r.date) - dayNum(t.date)) <= NEAR_DAYS && !excl.has(pairKey(t.id, t.accountId, r))) list.push(i);
     }
     add('t:' + t.id);
+    exact.set(t.id, list);
     for (const i of list) union('t:' + t.id, 'r:' + t.accountId + ':' + i);
   }
   const comps = new Map();   // root -> { typed:[ids], rows:[{accountId,i}] }
@@ -116,7 +118,15 @@ function adopt(data, cls, opts) {
     const kind = type !== 'no-bank-row' && typedList.some((t) => partnerOf(t.id)) ? 'transfer-pair' : type;
     const typedIds = typedList.map((t) => t.id).sort(), rowKeys = rowList.map((r) => I.fingerprint(r.accountId, rowObj(r).date, rowObj(r).amountCents, rowObj(r).description)).sort();
     const key = JSON.stringify([kind, typedIds, rowKeys]);
-    out.review.push({ key, type: kind, accountIds: [...new Set(typedList.map((t) => t.accountId))].sort(), typed: typedList, rows: rowList.map(rowObj), linked: typedList.some((t) => t.linkedId !== undefined && t.linkedId !== null) });
+    // which of the item's rows fit which typed entry (positions in rows): an exact fit, or a near miss
+    const pos = new Map(rowList.map((r, k) => [r.accountId + ':' + r.i, k]));
+    const candidates = typedList.map((t) => {
+      const c = new Set();
+      for (const i of exact.get(t.id) || []) { const k = pos.get(t.accountId + ':' + i); if (k !== undefined) c.add(k); }
+      if (status.get(t.id).s === 'near') for (const r of status.get(t.id).rows) { const k = pos.get(r.accountId + ':' + r.i); if (k !== undefined) c.add(k); }
+      return { typedId: t.id, rows: [...c].sort((x, y) => x - y) };
+    });
+    out.review.push({ key, type: kind, candidates, accountIds: [...new Set(typedList.map((t) => t.accountId))].sort(), typed: typedList, rows: rowList.map(rowObj), linked: typedList.some((t) => t.linkedId !== undefined && t.linkedId !== null) });
   };
   // the two halves of a typed transfer are decided together
   for (const t of typed.values()) {
