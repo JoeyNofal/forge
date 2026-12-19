@@ -164,6 +164,57 @@ const acc = (res, id) => res.accounts.find((a) => a.accountId === id);
   const r = run(data, parsed, { [key]: [{ typedId: 't1', action: 'different' }] });
   check('freed rows and plain rows of the same day get ids in the file\'s order (oldest line first)', r.ok && byId(r.data, 'b-vault-00003').bankText === 'B' && byId(r.data, 'b-vault-00004').bankText === 'A' && byId(r.data, 'b-vault-00005').bankText === 'C PLAIN', snap(r.data.transactions.slice(2).map((x) => [x.id, x.bankText])));
 }
+// the bank rewords a row it already gave us
+{
+  const old = (extra) => mk([bk(3, 'vault', '2026-11-10', -1250, 'OLD WORDING 1111', extra)]);
+  const auto = run(old(), { vault: vfile([['11/11/2026', -12.5, 'NEW WORDING 2222']]) });
+  const e = byId(auto.data, 'b-vault-00003');
+  check('reworded: one entry the file lost + one new row with the same amount: the entry is UPDATED, no duplicate', auto.ok && acc(auto, 'vault').reworded === 1 && acc(auto, 'vault').added === 0 && auto.data.transactions.length === 3 && e.bankText === 'NEW WORDING 2222' && e.date === '2026-11-11' && e.amountCents === -1250 && e.source === 'bank' && e.description === 'NEW WORDING 2222', snap(e));
+  check('reworded: the old entry is recorded in the undo log as it was', auto.log.touched.length === 1 && auto.log.touched[0].bankText === 'OLD WORDING 1111' && auto.log.touched[0].date === '2026-11-10' && auto.log.added.length === 0);
+  check('reworded: nothing is vanished or open afterwards, and the next import changes nothing', acc(auto, 'vault').vanished === 0 && auto.open.length === 0 && run(auto.data, { vault: vfile([['11/11/2026', -12.5, 'NEW WORDING 2222']]) }).changed === false);
+  const byHand = run(old({ description: 'My name', renamedByHand: true }), { vault: vfile([['11/11/2026', -12.5, 'NEW WORDING 2222']]) });
+  check('reworded: a name you typed by hand is kept', byHand.ok && byId(byHand.data, 'b-vault-00003').description === 'My name' && byId(byHand.data, 'b-vault-00003').bankText === 'NEW WORDING 2222');
+  const nick = old(); nick.nicknames = [{ match: 'new wording', show: 'Nice name' }];
+  check('reworded: an entry that was not named by hand gets the nickname of the NEW wording', byId(run(nick, { vault: vfile([['11/11/2026', -12.5, 'NEW WORDING 2222']]) }).data, 'b-vault-00003').description === 'Nice name');
+  check('reworded: the entry is NOT marked as named by hand (a later nickname may still rename it)', auto.ok && byId(auto.data, 'b-vault-00003').renamedByHand === undefined);
+  check('reworded: the new wording is tidied like any new row (reference numbers dropped), the raw text is kept', (() => { const r = run(old(), { vault: vfile([['11/11/2026', -12.5, 'NEW WORDING WEB ID: 123456789']]) }); return byId(r.data, 'b-vault-00003').description === 'NEW WORDING' && byId(r.data, 'b-vault-00003').bankText === 'NEW WORDING WEB ID: 123456789'; })());
+  const csvNoType = (rows) => 'Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\n' + rows.map((r) => 'DEBIT,' + r[0] + ',"' + r[2] + '",' + r[1] + ',,,,').join('\n') + '\n';
+  const noType = run(old({ bankType: 'OLDTYPE' }), { vault: B.parseBankCsv(csvNoType([['11/11/2026', -12.5, 'NEW WORDING 2222']].concat(fill))) });
+  check('reworded: a type the old entry had is dropped when the new row has none', noType.ok && acc(noType, 'vault').reworded === 1 && byId(noType.data, 'b-vault-00003').bankType === undefined, snap(byId(noType.data, 'b-vault-00003')));
+  const withType = run(old({ bankType: 'OLDTYPE' }), { vault: vfile([['11/11/2026', -12.5, 'NEW WORDING 2222']]) });
+  check('reworded: the type of the new row is taken', byId(withType.data, 'b-vault-00003').bankType === 'X');
+  const cc = mk(); cc.transactions.push(bk(1, 'cc', '2026-11-01', -777, 'FILLER'), bk(2, 'cc', '2026-11-30', -888, 'LATE'), bk(3, 'cc', '2026-11-10', -900, 'OLD CARD TEXT', { category: 'OLDCAT', bankType: 'Sale' }));
+  const ccFile = (replaceCat) => B.parseBankCsv(cardCsv([['11/11/2026', -9, 'NEW CARD TEXT'], ['11/30/2026', -8.88, 'LATE'], ['11/01/2026', -7.77, 'FILLER']]).replace(/,Food,Sale,/g, replaceCat));
+  const withCat = run(cc, { freedom: ccFile(',Food,Sale,') }), noCat = run(cc, { freedom: ccFile(',,Sale,') });
+  check('reworded: the category of the new row is taken, and an old one is dropped when the new row has none', withCat.ok && byId(withCat.data, 'b-cc-00003').category === 'Food' && noCat.ok && acc(noCat, 'cc').reworded === 1 && byId(noCat.data, 'b-cc-00003').category === undefined && byId(noCat.data, 'b-cc-00003').bankText === 'NEW CARD TEXT', snap(byId(noCat.data, 'b-cc-00003')));
+  const far = run(old(), { vault: vfile([['11/14/2026', -12.5, 'NEW WORDING 2222']]) });
+  check('reworded: 4 days apart is not a rewording: the row is added, the old entry stays, and is counted as no longer listed', far.ok && acc(far, 'vault').reworded === 0 && acc(far, 'vault').added === 1 && acc(far, 'vault').vanished === 1 && byId(far.data, 'b-vault-00003').bankText === 'OLD WORDING 1111');
+  const amt = run(old(), { vault: vfile([['11/11/2026', -12.51, 'NEW WORDING 2222']]) });
+  check('reworded: a different amount is not a rewording', amt.ok && acc(amt, 'vault').reworded === 0 && acc(amt, 'vault').added === 1);
+  const dup = run(mk([bk(3, 'vault', '2026-11-10', -1250, 'OLD A'), bk(4, 'vault', '2026-11-10', -1250, 'OLD B')]), { vault: vfile([['11/11/2026', -12.5, 'NEW ONE']]) });
+  const item = dup.open.find((x) => x.type === 'bank-changed');
+  check('reworded: two lost entries and one new row is unclear: a review item, nothing changes, the row is held back', dup.ok && !!item && item.openTyped.length === 2 && acc(dup, 'vault').added === 0 && acc(dup, 'vault').held === 1 && !dup.changed, snap(dup.open));
+  const key = item.key;
+  const pick = run(mk([bk(3, 'vault', '2026-11-10', -1250, 'OLD A'), bk(4, 'vault', '2026-11-10', -1250, 'OLD B')]), { vault: vfile([['11/11/2026', -12.5, 'NEW ONE']]) }, { [key]: [{ typedId: 'b-vault-00003', action: 'merge', rowIndex: 0 }, { typedId: 'b-vault-00004', action: 'keep' }] });
+  check('reworded: you pick which entry it was: that one is updated, the other is marked stale', pick.ok && byId(pick.data, 'b-vault-00003').bankText === 'NEW ONE' && byId(pick.data, 'b-vault-00004').bankText === 'OLD B' && C.toOptions(pick.data).ignoreStale.has('b-vault-00004') && acc(pick, 'vault').reworded === 1 && acc(pick, 'vault').added === 0, snap(pick.errors));
+  check('reworded: and the entry you marked stale is never flagged again', (() => { const again = run(pick.data, { vault: vfile([['11/11/2026', -12.5, 'NEW ONE']]) }); return again.ok && !again.changed && again.open.length === 0 && acc(again, 'vault').vanished === 0; })());
+  const keepAll = run(mk([bk(3, 'vault', '2026-11-10', -1250, 'OLD A'), bk(4, 'vault', '2026-11-10', -1250, 'OLD B')]), { vault: vfile([['11/11/2026', -12.5, 'NEW ONE']]) }, { [key]: [{ typedId: 'b-vault-00003', action: 'keep' }, { typedId: 'b-vault-00004', action: 'keep' }] });
+  check('reworded: keep both: both are marked stale and the new row is added as a plain new row', keepAll.ok && acc(keepAll, 'vault').added === 1 && C.list(keepAll.data).filter((c) => c.kind === 'stale').length === 2);
+  const rem = run(mk([bk(3, 'vault', '2026-11-10', -1250, 'OLD A'), bk(4, 'vault', '2026-11-10', -1250, 'OLD B')]), { vault: vfile([['11/11/2026', -12.5, 'NEW ONE']]) }, { [key]: [{ typedId: 'b-vault-00003', action: 'remove' }, { typedId: 'b-vault-00004', action: 'merge', rowIndex: 0 }] });
+  check('reworded: remove one, update the other', rem.ok && !byId(rem.data, 'b-vault-00003') && byId(rem.data, 'b-vault-00004').bankText === 'NEW ONE' && acc(rem, 'vault').removed === 1 && L.validate(rem.data).length === 0);
+  const dif = run(mk([bk(3, 'vault', '2026-11-10', -1250, 'OLD A'), bk(4, 'vault', '2026-11-10', -1250, 'OLD B')]), { vault: vfile([['11/11/2026', -12.5, 'NEW ONE']]) }, { [key]: [{ typedId: 'b-vault-00003', action: 'different' }] });
+  check('reworded: "none of these" does not apply here and is refused with a clear message', !dif.ok && /does not apply/.test(dif.errors[0]) && dif.changed === false);
+  const link = mk([bk(3, 'vault', '2026-11-10', -1250, 'OLD A', { type: 'transfer', transferId: 'b-vault-00003', linkedId: 'b-cc-00003' }), bk(4, 'vault', '2026-11-10', -1250, 'OLD B')]);
+  link.transactions.push(bk(3, 'cc', '2026-11-10', 1250, 'PAY', { type: 'transfer', transferId: 'b-vault-00003', linkedId: 'b-vault-00003' }));
+  const lr = run(link, { vault: vfile([['11/11/2026', -12.5, 'NEW ONE']]) });
+  const lk = lr.open.find((x) => x.type === 'bank-changed');
+  check('reworded: removing half of a linked transfer is refused', lr.ok && !!lk && !run(link, { vault: vfile([['11/11/2026', -12.5, 'NEW ONE']]) }, { [lk.key]: [{ typedId: 'b-vault-00003', action: 'remove' }] }).ok);
+  const a2 = run(mk([bk(3, 'vault', '2026-11-10', -1250, 'OLD A'), bk(4, 'vault', '2026-11-20', -300, 'OLD B')]), { vault: vfile([['11/11/2026', -12.5, 'NEW A'], ['11/21/2026', -3, 'NEW B']]) });
+  check('reworded: two separate rewordings in one import are both updated', a2.ok && acc(a2, 'vault').reworded === 2 && acc(a2, 'vault').added === 0 && byId(a2.data, 'b-vault-00003').bankText === 'NEW A' && byId(a2.data, 'b-vault-00004').bankText === 'NEW B');
+  const typed = run(mk([bk(3, 'vault', '2026-11-10', -1250, 'OLD A'), ty('t1', 'vault', '2026-11-20', -300)]), { vault: vfile([['11/11/2026', -12.5, 'NEW A'], ['11/21/2026', -3, 'NEW B']]) });
+  check('reworded: a rewording and a typed-entry match in the same import both work', typed.ok && acc(typed, 'vault').reworded === 1 && acc(typed, 'vault').merged === 1 && acc(typed, 'vault').added === 0 && byId(typed.data, 't1').bankText === 'NEW B');
+  check('reworded: the summary counts them, counts only', /1 reworded by the bank \(updated\)/.test(P.summarize(auto)) && !/WORDING/.test(P.summarize(auto)), P.summarize(auto));
+}
 // the remember step failing
 {
   const data = mk([ty('t1', 'vault', '2026-11-10', -999)]);
@@ -192,7 +243,7 @@ const acc = (res, id) => res.accounts.find((a) => a.accountId === id);
   const two = mk(); two.transactions.push(bk(1, 'cc', '2026-11-01', -777, 'FILLER'), bk(2, 'cc', '2026-11-30', -888, 'LATE'), bk(3, 'cc', '2026-11-08', 7000, 'Payment Thank You', { bankType: 'Payment' }), bk(4, 'cc', '2026-11-09', 5000, 'Payment Thank You', { bankType: 'Payment' }), bk(3, 'vault', '2026-11-08', -7000, 'Payment to Chase card ending in 9 11/08'));
   const r5 = run(two, { vault: vfile([['11/10/2026', -50, 'Payment to Chase card ending in 1 11/10']]) });
   check('an old unlinked pair is left alone AND a new row still links to another old entry', r5.ok && r5.linked === 1 && byId(r5.data, 'b-vault-00004').linkedId === 'b-cc-00004' && byId(r5.data, 'b-cc-00004').linkedId === 'b-vault-00004' && !byId(r5.data, 'b-cc-00003').linkedId && !byId(r5.data, 'b-vault-00003').linkedId && r5.data.transactions.every((t) => t.source === 'bank'), snap([r5.linked, r5.data.transactions.filter((t) => t.source !== 'bank').length]));
-  const r4 = run(oo, { vault: vfile([['11/09/2026', -70, 'Payment to Chase card ending in 9 11/09']]) });
+  const r4 = run(oo, { vault: vfile([['11/09/2026', -75, 'Payment to Chase card ending in 9 11/09']]) });
   check('an old pair that would have matched does not stop the unrelated new row from importing', r4.ok && acc(r4, 'vault').added === 1);
   const noHint = run(mk(), { vault: vfile([['11/10/2026', -50, 'SOME SHOP']]) });
   check('rows that do not name another account are never linked', noHint.linked === 0 && !byId(noHint.data, 'b-vault-00003').linkedId);

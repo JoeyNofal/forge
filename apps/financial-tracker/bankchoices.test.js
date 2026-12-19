@@ -93,6 +93,30 @@ const rowIdx = (item, cents, date) => item.rows.findIndex((r) => r.amountCents =
   check('summarize: one choice reads singular, none reads zero', /^1 remembered choice \(/.test(C.summarize(Object.assign({}, data, { importChoices: [stored.importChoices[0]] }))) && /^0 remembered choices/.test(C.summarize(data)));
 }
 
+// ---------- the stale kind: a bank entry the file no longer lists ----------
+{
+  const data = mkData([ty('t1', 'vault', '2026-11-10', -1250), ty('b1', 'vault', '2026-11-11', -500, { source: 'bank', bankText: 'OLD' })]);
+  const r = C.remember(data, [{ kind: 'stale', typedId: 'b1' }], TODAY);
+  check('stale: stored for a bank entry, with no row key', r.ok && r.added === 1 && r.data.importChoices[0].kind === 'stale' && r.data.importChoices[0].rowKey === undefined && r.data.importChoices[0].typedId === 'b1');
+  const o = C.toOptions(r.data);
+  check('stale: becomes ignoreStale and nothing else', o.ignoreStale.has('b1') && o.ignoreStale.size === 1 && o.ignoreTyped.size === 0 && o.excludePairs.size === 0);
+  check('stale: refused for an entry that did not come from the bank', !C.remember(data, [{ kind: 'stale', typedId: 't1' }], TODAY).ok && /came from the bank/.test(C.remember(data, [{ kind: 'stale', typedId: 't1' }], TODAY).errors[0]));
+  check('keep and different are still refused for a bank entry', !C.remember(data, [{ kind: 'keep', typedId: 'b1' }], TODAY).ok);
+  check('stale: the same choice twice is stored once', C.remember(r.data, [{ kind: 'stale', typedId: 'b1' }], TODAY).already === 1 && C.remember(r.data, [{ kind: 'stale', typedId: 'b1' }], TODAY).added === 0);
+  check('stale: a bank entry can be both stale and nothing else (keep for it is refused)', C.remember(r.data, [{ kind: 'keep', typedId: 'b1' }], TODAY).ok === false);
+  const d = C.describe(r.data);
+  check('stale: describe shows the entry and it is not an orphan', d.length === 1 && d[0].kind === 'stale' && d[0].typed.id === 'b1' && d[0].orphan === false && d[0].row === null);
+  const gone = Object.assign({}, r.data, { transactions: r.data.transactions.filter((x) => x.id !== 'b1') });
+  check('stale: an entry that no longer exists is an orphan and prune removes it', C.describe(gone)[0].orphan === true && C.prune(gone).removed === 1);
+  const notBank = Object.assign({}, r.data, { transactions: r.data.transactions.map((x) => (x.id === 'b1' ? Object.assign({}, x, { source: undefined }) : x)) });
+  check('stale: an entry that is no longer a bank entry is an orphan', C.describe(notBank)[0].orphan === true && C.prune(notBank).removed === 1);
+  check('stale: prune keeps a good stale choice', C.prune(r.data).removed === 0);
+  check('stale: summarize counts it', /^1 remembered choice \(0 keep, 0 different, 1 stale\), 0 about/.test(C.summarize(r.data)), C.summarize(r.data));
+  const mixed = C.remember(r.data, [{ kind: 'keep', typedId: 't1' }, { kind: 'different', typedId: 't1', row: { date: '2026-11-11', amountCents: -1250, description: 'X' } }], TODAY);
+  check('stale: summarize with all three kinds adds up', /^3 remembered choices \(1 keep, 1 different, 1 stale\)/.test(C.summarize(mixed.data)), C.summarize(mixed.data));
+  check('stale: a stored stale choice without a valid date is ignored', C.list(Object.assign({}, r.data, { importChoices: [{ id: 'z', kind: 'stale', typedId: 'b1', accountId: 'vault', made: 'later' }] })).length === 0);
+}
+
 // ---------- resolve: what your decisions mean ----------
 {
   const data = mkData([ty('t1', 'vault', '2026-11-10', -1250)]);

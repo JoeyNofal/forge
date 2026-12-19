@@ -3,6 +3,7 @@
 // Remembered choices live in the data file as a top-level list "importChoices":
 //   keep       "this typed entry is real, it is just not in the bank: never ask about it again"
 //   different  "this typed entry and this bank row are NOT the same: never offer that pair again"
+//   stale      "this bank entry is fine even though the bank file no longer lists it: never flag it again"
 // A "same" decision is not remembered: the entry becomes a bank entry once, and that is the end of it.
 // There is no AI model in here and nothing is generalised: only what you decided, one entry or pair at a time.
 //   resolve()  turns your decisions on ONE review item (from bankadopt.adopt) into a plan; it changes nothing
@@ -11,11 +12,11 @@
 const I = require('./bankimport.js');
 
 const MAX_CHOICES = 5000;
-const KINDS = ['keep', 'different'];
+const KINDS = ['keep', 'different', 'stale'];
 const ACTIONS = ['merge', 'different', 'keep', 'remove'];
 const dateOk = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const idOk = (v) => (typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v));
-const validChoice = (c) => !!c && typeof c === 'object' && typeof c.id === 'string' && KINDS.includes(c.kind) && idOk(c.typedId) && typeof c.accountId === 'string' && dateOk(c.made) && (c.kind === 'keep' || (typeof c.rowKey === 'string' && c.rowKey !== ''));
+const validChoice = (c) => !!c && typeof c === 'object' && typeof c.id === 'string' && KINDS.includes(c.kind) && idOk(c.typedId) && typeof c.accountId === 'string' && dateOk(c.made) && (c.kind !== 'different' || (typeof c.rowKey === 'string' && c.rowKey !== ''));
 const sig = (kind, typedId, rowKey) => JSON.stringify([kind, typedId, rowKey === undefined ? null : rowKey]);
 const txnsOf = (data) => (data && typeof data === 'object' && Array.isArray(data.transactions) ? data.transactions : []);
 const byIdMap = (data) => { const m = new Map(); for (const t of txnsOf(data)) if (t && typeof t === 'object' && idOk(t.id) && !m.has(t.id)) m.set(t.id, t); return m; };
@@ -30,9 +31,9 @@ function list(data) {
 
 // what bankadopt.adopt() needs: the entries you said are real, and the pairs you said are different
 function toOptions(data) {
-  const ignoreTyped = new Set(), excludePairs = new Set();
-  for (const c of list(data)) { if (c.kind === 'keep') ignoreTyped.add(c.typedId); else excludePairs.add(c.typedId + '\u0000' + c.rowKey); }
-  return { ignoreTyped, excludePairs };
+  const ignoreTyped = new Set(), excludePairs = new Set(), ignoreStale = new Set();
+  for (const c of list(data)) { if (c.kind === 'keep') ignoreTyped.add(c.typedId); else if (c.kind === 'stale') ignoreStale.add(c.typedId); else excludePairs.add(c.typedId + '\u0000' + c.rowKey); }
+  return { ignoreTyped, excludePairs, ignoreStale };
 }
 
 // for showing the choices in the review window: the typed entry (null if it is gone) and the bank row they were about
@@ -42,7 +43,7 @@ function describe(data) {
     const typed = byId.get(c.typedId) || null;
     let row = null;
     if (c.kind === 'different') { try { const [, date, amountCents, text] = JSON.parse(c.rowKey); row = { date, amountCents, text }; } catch (e) { row = null; } }
-    return { id: c.id, kind: c.kind, typedId: c.typedId, accountId: c.accountId, made: c.made, typed, row, orphan: !typed || typed.source === 'bank' };
+    return { id: c.id, kind: c.kind, typedId: c.typedId, accountId: c.accountId, made: c.made, typed, row, orphan: !typed || (c.kind === 'stale' ? typed.source !== 'bank' : typed.source === 'bank') };
   });
 }
 
@@ -63,7 +64,7 @@ function remember(data, choices, today) {
     if (!c || typeof c !== 'object' || !KINDS.includes(c.kind)) { errors.push(label + ': unknown kind'); return; }
     const typed = idOk(c.typedId) ? byId.get(c.typedId) : undefined;
     if (!typed) { errors.push(label + ': that entry is not in the file'); return; }
-    if (typed.source === 'bank') { errors.push(label + ': that entry already came from the bank'); return; }
+    if (c.kind === 'stale' ? typed.source !== 'bank' : typed.source === 'bank') { errors.push(label + (c.kind === 'stale' ? ': only an entry that came from the bank can be marked as stale' : ': that entry already came from the bank')); return; }
     let rowKey;
     if (c.kind === 'different') {
       const r = c.row;
@@ -93,7 +94,7 @@ function forget(data, id) {
 // remove choices about entries that no longer exist or are now bank entries (anything damaged is left alone)
 function prune(data) {
   const byId = byIdMap(data), stored = storedOf(data);
-  const keep = stored.filter((c) => { if (!validChoice(c)) return true; const t = byId.get(c.typedId); return !!t && t.source !== 'bank'; });
+  const keep = stored.filter((c) => { if (!validChoice(c)) return true; const t = byId.get(c.typedId); return !!t && (c.kind === 'stale' ? t.source === 'bank' : t.source !== 'bank'); });
   if (keep.length === stored.length) return { data, removed: 0 };
   return { data: Object.assign({}, data, { importChoices: keep }), removed: stored.length - keep.length };
 }
@@ -157,8 +158,8 @@ function resolve(data, item, decisions) {
 
 // Counts only - never a description.
 function summarize(data) {
-  const d = describe(data), keep = d.filter((x) => x.kind === 'keep').length;
-  return d.length + ' remembered choice' + (d.length === 1 ? '' : 's') + ' (' + keep + ' keep, ' + (d.length - keep) + ' different), ' + d.filter((x) => x.orphan).length + ' about entries that no longer exist';
+  const d = describe(data), keep = d.filter((x) => x.kind === 'keep').length, stale = d.filter((x) => x.kind === 'stale').length;
+  return d.length + ' remembered choice' + (d.length === 1 ? '' : 's') + ' (' + keep + ' keep, ' + (d.length - keep - stale) + ' different' + (stale ? ', ' + stale + ' stale' : '') + '), ' + d.filter((x) => x.orphan).length + ' about entries that no longer exist';
 }
 
 module.exports = { list, toOptions, describe, remember, forget, prune, resolve, summarize, MAX_CHOICES };

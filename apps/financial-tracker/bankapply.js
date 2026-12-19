@@ -5,7 +5,8 @@
 //     data       the tracker file (v2)            parsed    { vault, flex, funds, freedom, savor } = bankcsv.parseBankCsv() results
 //     decisions  { <review item key>: [ { typedId, action: 'merge'|'different'|'keep'|'remove', rowIndex? } ] }  (see bankchoices.resolve)
 // What it does, in this order:
-//   1  work out which rows are known / new (bankimport) and match hand-typed entries (bankadopt), using the choices you made before
+//   1  work out which rows are known / new (bankimport), match hand-typed entries (bankadopt) and find bank entries the bank REWORDED
+//      (bankchanged: one clear fit is updated, unclear ones become review items), using the choices you made before
 //   2  apply your decisions on the review items (bankchoices.resolve); items you did not decide stay open and their rows are held back
 //   3  remove the entries you chose to remove; merge matched typed entries with their bank row (the bank's date and amount win,
 //      your typed name stays); add the plain new rows (new ids after the highest one of that account), with your nicknames
@@ -14,7 +15,7 @@
 // Run:  node bankapply.js <v2-file.json> <csv-folder> <YYYY-MM-DD>     (a dry run: prints COUNTS only, writes nothing)
 'use strict';
 const fs = require('fs'), path = require('path');
-const B = require('./bankcsv.js'), I = require('./bankimport.js'), A = require('./bankadopt.js'), C = require('./bankchoices.js');
+const B = require('./bankcsv.js'), I = require('./bankimport.js'), A = require('./bankadopt.js'), C = require('./bankchoices.js'), CH = require('./bankchanged.js');
 const L = require('./ledger.js'), NK = require('./nicknames.js'), LK = require('./banklink.js'), BB = require('./bankbuild.js');
 
 const LOG_KEEP = 3;
@@ -67,19 +68,23 @@ function apply(data, parsed, decisions, opts) {
   // 1. known / new, typed matches
   const cls = I.classify(data, parsed);
   if (cls.errors.length) { errors.push(...cls.errors); return fail(); }
-  const ad = A.adopt(data, cls, C.toOptions(data));
+  const co = C.toOptions(data);
+  const ad = A.adopt(data, cls, co);
+  const ch = CH.detect(cls, ad, { ignoreStale: co.ignoreStale });
+  const items = ad.review.concat(ch.items);
   const where = new Map();   // row object -> { accountId, pos }
   for (const a of cls.accounts) a.fresh.forEach((r, i) => where.set(r, { accountId: a.accountId, pos: i }));
 
   // 2. your decisions
-  const keys = new Set(ad.review.map((x) => x.key));
+  const keys = new Set(items.map((x) => x.key));
   for (const k of Object.keys(dec)) if (!keys.has(k)) errors.push('a decision was given for a review item that is not (or no longer) part of this import');
-  const merges = ad.merges.slice(), remember = [], removeIds = new Set(), freed = [], open = [], heldRows = new Set();
-  for (const item of ad.review) {
+  const merges = ad.merges.concat(ch.auto.map((x) => ({ typedId: x.entryId, accountId: x.accountId, row: x.row, pairedWith: null }))), remember = [], removeIds = new Set(), freed = [], open = [], heldRows = new Set();
+  for (const item of items) {
     if (!Object.prototype.hasOwnProperty.call(dec, item.key)) { open.push({ key: item.key, type: item.type, accountIds: item.accountIds, openTyped: item.typed.map((t) => t.id) }); item.rows.forEach((r) => heldRows.add(r)); continue; }
     const r = C.resolve(data, item, dec[item.key]);
     if (!r.ok) { errors.push(...r.errors.map((e) => item.type + ': ' + e)); continue; }
-    merges.push(...r.merges); remember.push(...r.remember); r.removeTyped.forEach((id) => removeIds.add(id)); freed.push(...r.freedRows); r.heldRows.forEach((x) => heldRows.add(x));
+    if (item.type === 'bank-changed' && dec[item.key].some((d) => d && d.action === 'different')) { errors.push('bank-changed: "none of these" does not apply to an entry the bank reworded (keep it, merge it or remove it)'); continue; }
+    merges.push(...r.merges); remember.push(...(item.type === 'bank-changed' ? r.remember.map((x) => ({ kind: 'stale', typedId: x.typedId })) : r.remember)); r.removeTyped.forEach((id) => removeIds.add(id)); freed.push(...r.freedRows); r.heldRows.forEach((x) => heldRows.add(x));
     if (r.openTyped.length) open.push({ key: item.key, type: item.type, accountIds: item.accountIds, openTyped: r.openTyped });
   }
   if (errors.length) return fail();
@@ -89,8 +94,17 @@ function apply(data, parsed, decisions, opts) {
   const byId = new Map(nd.transactions.filter((t) => t && typeof t === 'object').map((t) => [t.id, t]));
   const rules = Array.isArray(nd.nicknames) && nd.nicknames.length ? (() => { const t = NK.tidyRules(nd.nicknames); if (!t.ok) { warnings.push('your nickname list has a problem, so new rows keep the bank wording'); return null; } return t.rules; })() : null;
   nd.transactions = nd.transactions.filter((t) => !(t && removeIds.has(t.id)));
+  const reworded = new Set();
   for (const m of merges) {
     const e = byId.get(m.typedId), r = m.row;
+    if (e.source === 'bank') {   // the bank reworded a row we already had: update it, no duplicate
+      e.date = r.date; e.bankText = String(r.description).slice(0, 300);
+      if (r.type) e.bankType = r.type; else delete e.bankType;
+      if (r.category) e.category = r.category; else delete e.category;
+      if (!e.renamedByHand) { const nick = rules ? NK.pick(rules, e.bankText, e.amountCents) : null; e.description = nick ? nick.show : BB.cleanDescription(r.description); }
+      reworded.add(m.typedId);
+      continue;
+    }
     e.date = r.date; e.amountCents = r.amountCents; e.bankText = String(r.description).slice(0, 300); e.source = 'bank'; e.renamedByHand = true;
     if (r.type) e.bankType = r.type; else delete e.bankType;
     if (r.category) e.category = r.category; else delete e.category;
@@ -98,7 +112,7 @@ function apply(data, parsed, decisions, opts) {
   const newIds = new Set(merges.map((m) => m.typedId));   // entries that just became bank entries may link too
   const plain = new Map();   // accountId -> rows
   const addPlain = (r) => { const w = where.get(r); if (!w) return; if (!plain.has(w.accountId)) plain.set(w.accountId, []); plain.get(w.accountId).push(r); };
-  for (const a of ad.accounts) a.freshLeft.forEach(addPlain);
+  for (const a of ad.accounts) a.freshLeft.filter((r) => !ch.claimed.has(r)).forEach(addPlain);
   freed.forEach(addPlain);
   const perAccount = new Map();
   for (const [accountId, rows] of plain) {
@@ -145,9 +159,9 @@ function apply(data, parsed, decisions, opts) {
 
   const accounts = ad.accounts.map((a) => {
     const c = cls.accounts.find((x) => x.accountId === a.accountId);
-    return { accountId: a.accountId, file: a.file, total: c.total, known: c.known, added: perAccount.get(a.accountId) || 0, merged: merges.filter((m) => m.accountId === a.accountId).length,
+    return { accountId: a.accountId, file: a.file, total: c.total, known: c.known, added: perAccount.get(a.accountId) || 0, merged: merges.filter((m) => m.accountId === a.accountId && !reworded.has(m.typedId)).length, reworded: [...reworded].filter((id) => (origById.get(id) || {}).accountId === a.accountId).length,
       removed: [...removeIds].filter((id) => (origById.get(id) || {}).accountId === a.accountId).length, held: [...heldRows].filter((r) => (where.get(r) || {}).accountId === a.accountId).length,
-      pending: c.pending, beforeStart: c.beforeStart.length, vanished: c.vanished.length };
+      pending: c.pending, beforeStart: c.beforeStart.length, vanished: (ch.byAccount[a.accountId] || { leftover: 0 }).leftover };
   });
   return { ok: true, errors: [], warnings, data: final, changed, accounts, open, log, linked, waiting: ad.waiting, outOfRange: ad.outOfRange };
 }
@@ -158,7 +172,7 @@ function summarize(res) {
   for (const e of res.errors) L2.push('ERROR ' + e);
   if (!res.ok) return L2.join('\n');
   for (const w of res.warnings) L2.push('WARNING ' + w);
-  for (const a of res.accounts) L2.push(a.file + ' (' + a.accountId + '): ' + a.total + ' rows in the file - ' + a.known + ' already known, ' + a.added + ' added, ' + a.merged + ' matched to your typed entries, ' + a.removed + ' removed, ' + a.held + ' held back'
+  for (const a of res.accounts) L2.push(a.file + ' (' + a.accountId + '): ' + a.total + ' rows in the file - ' + a.known + ' already known, ' + a.added + ' added, ' + a.merged + ' matched to your typed entries, ' + a.reworded + ' reworded by the bank (updated), ' + a.removed + ' removed, ' + a.held + ' held back'
     + (a.pending ? ', ' + a.pending + ' pending skipped' : '') + (a.beforeStart ? ', ' + a.beforeStart + ' older than the account (set aside)' : '') + (a.vanished ? ', ' + a.vanished + ' entr' + (a.vanished === 1 ? 'y' : 'ies') + ' the file no longer lists (kept)' : ''));
   L2.push('Transfers linked: ' + res.linked + '   open review items: ' + res.open.length + '   waiting (too new for a bank row): ' + res.waiting + '   outside the file dates: ' + res.outOfRange + '   ' + (res.changed ? 'the file WOULD change' : 'nothing would change'));
   return L2.join('\n');
