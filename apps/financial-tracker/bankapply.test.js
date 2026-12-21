@@ -273,6 +273,40 @@ const acc = (res, id) => res.accounts.find((a) => a.accountId === id);
   const rb = run(broken, { vault: vfile([['11/05/2026', -1, 'X']]) });
   check('problems that were already in the file are not blamed on the import', rb.ok && acc(rb, 'vault').added === 1 && L.validate(broken).length >= 1);
 }
+// the balance check after the import (a difference is a warning, never a refusal)
+{
+  const mkb = (extra) => { const d = mk(); d.transactions = [bk(1, 'vault', '2026-11-02', -1000, 'A'), bk(2, 'vault', '2026-11-03', 5000, 'B'), bk(3, 'vault', '2026-11-03', -500, 'C')].concat(extra || []); return d; };
+  const bfile = (newRows) => B.parseBankCsv(vaultCsv(newRows.concat([['11/03/2026', -5, 'C', 35], ['11/03/2026', 50, 'B', 40], ['11/02/2026', -10, 'A', -10]])));
+  const good = run(mkb(), { vault: bfile([['11/05/2026', -2, 'NEW ONE', 33]]) });
+  check('balance: after a clean import the vault agrees with the bank on every day', good.ok && good.balance.accounts.length === 1 && good.balance.accounts[0].status === 'ok' && good.balance.accounts[0].days === 3 && good.warnings.length === 0 && /matches the bank on all 3 days/.test(good.balanceLines[0]), snap(good.balanceLines));
+  const bad = run(mkb(), { vault: bfile([['11/05/2026', -2, 'NEW ONE', 34]]) });
+  check('balance: a difference is a WARNING and the import still goes ahead', bad.ok && bad.changed && acc(bad, 'vault').added === 1 && bad.balance.accounts[0].status === 'mismatch' && bad.warnings.length === 1 && /^balance check: .*DIFFERS from the bank on 1 of 3 days/.test(bad.warnings[0]) && L.validate(bad.data).length === 0, snap([bad.warnings, bad.ok]));
+  check('balance: the summary shows the warning once, and ok lines as "Balance:"', (() => { const s = P.summarize(bad), g = P.summarize(good); return (s.match(/DIFFERS/g) || []).length === 1 && /^WARNING balance check:/m.test(s) && /^Balance: vault \(vault\): matches/m.test(g) && !/DIFFERS/.test(g); })());
+  const unchanged = run(good.data, { vault: bfile([['11/05/2026', -2, 'NEW ONE', 33]]) });
+  check('balance: an import that changes nothing is still checked', unchanged.ok && !unchanged.changed && unchanged.balance.accounts[0].status === 'ok');
+  const waiting = run(mkb([ty('t1', 'vault', '2026-11-04', -123)]), { vault: bfile([['11/05/2026', -2, 'NEW ONE', 33]]) });
+  check('balance: a typed entry that is still waiting does not cause a mismatch, and is reported separately', waiting.ok && waiting.balance.accounts[0].status === 'ok' && waiting.balance.accounts[0].others.count === 1 && waiting.balance.accounts[0].others.netCents === -123 && /1 entry of yours not in the bank yet/.test(waiting.balanceLines[0]), snap(waiting.balanceLines));
+  const heldData = mkb([ty('t1', 'vault', '2026-11-04', -1250)]);
+  const heldFile = bfile([['11/05/2026', -12.5, 'ROW A', 20.5], ['11/05/2026', -12.5, 'ROW B', 33]]);
+  const held = run(heldData, { vault: heldFile });
+  check('balance: an account with undecided review items is skipped, with the reason, and gives no warning', held.ok && held.open.length === 1 && held.balance.accounts[0].status === 'skipped' && held.warnings.length === 0 && /not checked - some of its rows are waiting/.test(held.balanceLines[0]), snap([held.open.length, held.balance.accounts[0]]));
+  const open0 = run(mkb([ty('t9', 'vault', '2026-11-04', -123)]), { vault: bfile([['11/20/2026', -2, 'NEW ONE', 33]]) });
+  check('balance: an open item that holds no rows still skips the account', open0.ok && open0.open.length === 1 && open0.open[0].type === 'no-bank-row' && acc(open0, 'vault').held === 0 && acc(open0, 'vault').added === 1 && open0.balance.accounts[0].status === 'skipped', snap([open0.open, open0.balance.accounts[0].status]));
+  check('balance: and its summary line says so', /^Balance: vault \(vault\): balance not checked/m.test(P.summarize(held)));
+  const cc = mkb(); cc.transactions.push(bk(1, 'cc', '2026-11-05', -3000, 'SHOP'));
+  const cFile = (extra) => B.parseBankCsv(cardCsv(extra.concat([['11/05/2026', -30, 'SHOP']])));
+  const cOk = P.apply(cc, { freedom: cFile([]) }, {}, { today: TODAY, cardOwed: { cc: 3000 } });
+  check('balance: the optional card amount matches', cOk.ok && cOk.balance.accounts.length === 1 && cOk.balance.accounts[0].status === 'ok' && /you owe \$30\.00 - matches/.test(cOk.balanceLines[0]), snap(cOk.balanceLines));
+  const cBad = P.apply(cc, { freedom: cFile([]) }, {}, { today: TODAY, cardOwed: { cc: 2500 } });
+  check('balance: a card amount that does not match is a warning, never a refusal', cBad.ok && cBad.warnings.length === 1 && /ledger says you owe \$30\.00 but you said \$25\.00/.test(cBad.warnings[0]));
+  const cNew = P.apply(cc, { freedom: cFile([['11/10/2026', 10, 'PAY']]) }, {}, { today: TODAY, cardOwed: { cc: 2000 } });
+  check('balance: a new card row is counted in what the ledger says you owe', cNew.ok && acc(cNew, 'cc').added === 1 && cNew.balance.accounts[0].status === 'ok');
+  check('balance: no card amount means no card check', P.apply(cc, { freedom: cFile([]) }, {}, { today: TODAY }).balance.accounts.length === 0);
+  const wrongType = P.apply(cc, { freedom: cFile([]) }, {}, { today: TODAY, cardOwed: 'x' });
+  check('balance: a card amount of the wrong type is ignored', wrongType.ok && wrongType.balance.accounts.length === 0);
+  const refused = run(mkb(), { vault: B.parseBankCsv(sofiCsv([['2026-11-04', -4, 'X']])) });
+  check('balance: a refused import has no balance result', !refused.ok && refused.balance === null && Array.isArray(refused.balanceLines) && refused.balanceLines.length === 0);
+}
 // argument and file errors
 {
   const data = mk(), parsed = { vault: vfile([['11/05/2026', -1, 'X']]) };

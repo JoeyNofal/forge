@@ -12,11 +12,13 @@
 //      your typed name stays); add the plain new rows (new ids after the highest one of that account), with your nicknames
 //   4  link new transfers between your own accounts (a new row may pair with an older unlinked one; old pairs are never touched)
 //   5  remember the choices you made, record an undo log, and refuse the whole import if it would make the file invalid
+//   6  compare the bank-sourced entries with the bank's own balances (bankbalance): a difference is a WARNING, never a refusal;
+//      accounts that still have undecided items are skipped. opts.cardOwed = { cc: cents, cc2: cents } adds the optional card check
 // Run:  node bankapply.js <v2-file.json> <csv-folder> <YYYY-MM-DD>     (a dry run: prints COUNTS only, writes nothing)
 'use strict';
 const fs = require('fs'), path = require('path');
 const B = require('./bankcsv.js'), I = require('./bankimport.js'), A = require('./bankadopt.js'), C = require('./bankchoices.js'), CH = require('./bankchanged.js');
-const L = require('./ledger.js'), NK = require('./nicknames.js'), LK = require('./banklink.js'), BB = require('./bankbuild.js');
+const L = require('./ledger.js'), NK = require('./nicknames.js'), LK = require('./banklink.js'), BB = require('./bankbuild.js'), BAL = require('./bankbalance.js');
 
 const LOG_KEEP = 3;
 const dateOk = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -57,7 +59,7 @@ function linkNew(nd, newIds) {
 
 function apply(data, parsed, decisions, opts) {
   const errors = [], warnings = [];
-  const fail = () => ({ ok: false, errors, warnings, data, changed: false, accounts: [], open: [], log: null });
+  const fail = () => ({ ok: false, errors, warnings, data, changed: false, accounts: [], open: [], log: null, balance: null, balanceLines: [] });
   const today = opts && typeof opts === 'object' ? opts.today : undefined;
   if (!dateOk(today)) errors.push('a valid date is needed');
   if (!data || typeof data !== 'object' || !Array.isArray(data.transactions) || !Array.isArray(data.accounts)) errors.push('this is not a tracker file');
@@ -163,7 +165,12 @@ function apply(data, parsed, decisions, opts) {
       removed: [...removeIds].filter((id) => (origById.get(id) || {}).accountId === a.accountId).length, held: [...heldRows].filter((r) => (where.get(r) || {}).accountId === a.accountId).length,
       pending: c.pending, beforeStart: c.beforeStart.length, vanished: (ch.byAccount[a.accountId] || { leftover: 0 }).leftover };
   });
-  return { ok: true, errors: [], warnings, data: final, changed, accounts, open, log, linked, waiting: ad.waiting, outOfRange: ad.outOfRange };
+  const skip = new Set();
+  for (const o of open) for (const id of o.accountIds) skip.add(id);
+  const balance = BAL.check(final, parsed, { skip, cardOwed: opts.cardOwed });
+  const balanceLines = BAL.lines(balance);
+  balance.accounts.forEach((b, i) => { if (b.status === 'mismatch') warnings.push('balance check: ' + balanceLines[i]); });
+  return { ok: true, errors: [], warnings, data: final, changed, accounts, open, log, linked, waiting: ad.waiting, outOfRange: ad.outOfRange, balance, balanceLines };
 }
 
 // Counts only - never a description.
@@ -174,6 +181,7 @@ function summarize(res) {
   for (const w of res.warnings) L2.push('WARNING ' + w);
   for (const a of res.accounts) L2.push(a.file + ' (' + a.accountId + '): ' + a.total + ' rows in the file - ' + a.known + ' already known, ' + a.added + ' added, ' + a.merged + ' matched to your typed entries, ' + a.reworded + ' reworded by the bank (updated), ' + a.removed + ' removed, ' + a.held + ' held back'
     + (a.pending ? ', ' + a.pending + ' pending skipped' : '') + (a.beforeStart ? ', ' + a.beforeStart + ' older than the account (set aside)' : '') + (a.vanished ? ', ' + a.vanished + ' entr' + (a.vanished === 1 ? 'y' : 'ies') + ' the file no longer lists (kept)' : ''));
+  res.balance.accounts.forEach((b, i) => { if (b.status !== 'mismatch') L2.push('Balance: ' + res.balanceLines[i]); });
   L2.push('Transfers linked: ' + res.linked + '   open review items: ' + res.open.length + '   waiting (too new for a bank row): ' + res.waiting + '   outside the file dates: ' + res.outOfRange + '   ' + (res.changed ? 'the file WOULD change' : 'nothing would change'));
   return L2.join('\n');
 }
