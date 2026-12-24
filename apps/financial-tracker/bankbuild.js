@@ -13,18 +13,7 @@ const money = (c) => (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toFixed(2);
 const pad = (n) => String(n).padStart(5, '0');
 
 // Bank text without reference numbers, so the entry reads nicely. The original text is kept in bankText.
-function cleanDescription(text) {
-  const orig = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
-  let s = orig
-    .replace(/\bWEB ID:\s*\S+/gi, ' ').replace(/\bPPD ID:\s*\S+/gi, ' ')
-    .replace(/transaction #:\s*\d+/gi, ' ').replace(/#{2,}\d+/g, ' ')
-    .replace(/\b\d{8,}\b/g, ' ')
-    .replace(/\b(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{8,}\b/g, ' ')
-    .replace(/\s\d{1,2}\/\d{1,2}$/, ' ')
-    .replace(/\s+/g, ' ').trim();
-  if (!s) s = orig;
-  return s.slice(0, 200);
-}
+const { cleanDescription } = require('./bankdesc.js');
 
 // folder -> inputs (one per account) or { error }
 function loadInputs(folder, owed, zero) {

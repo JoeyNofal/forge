@@ -18,7 +18,7 @@
 'use strict';
 const fs = require('fs'), path = require('path');
 const B = require('./bankcsv.js'), I = require('./bankimport.js'), A = require('./bankadopt.js'), C = require('./bankchoices.js'), CH = require('./bankchanged.js');
-const L = require('./ledger.js'), NK = require('./nicknames.js'), LK = require('./banklink.js'), BB = require('./bankbuild.js'), BAL = require('./bankbalance.js');
+const L = require('./ledger.js'), NK = require('./nicknames.js'), LK = require('./banklink.js'), BAL = require('./bankbalance.js'), { cleanDescription } = require('./bankdesc.js');
 
 const LOG_KEEP = 3;
 const dateOk = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -29,7 +29,7 @@ const pad = (n) => String(n).padStart(5, '0');
 function makeEntry(id, accountId, r, rules) {
   const bankText = String(r.description).slice(0, 300);
   const nick = rules ? NK.pick(rules, bankText, r.amountCents) : null;
-  const e = { id, accountId, date: r.date, amountCents: r.amountCents, description: nick ? nick.show : BB.cleanDescription(r.description), bankText, type: 'transaction', source: 'bank' };
+  const e = { id, accountId, date: r.date, amountCents: r.amountCents, description: nick ? nick.show : cleanDescription(r.description), bankText, type: 'transaction', source: 'bank' };
   if (r.type) e.bankType = r.type;
   if (r.category) e.category = r.category;
   return e;
@@ -103,7 +103,7 @@ function apply(data, parsed, decisions, opts) {
       e.date = r.date; e.bankText = String(r.description).slice(0, 300);
       if (r.type) e.bankType = r.type; else delete e.bankType;
       if (r.category) e.category = r.category; else delete e.category;
-      if (!e.renamedByHand) { const nick = rules ? NK.pick(rules, e.bankText, e.amountCents) : null; e.description = nick ? nick.show : BB.cleanDescription(r.description); }
+      if (!e.renamedByHand) { const nick = rules ? NK.pick(rules, e.bankText, e.amountCents) : null; e.description = nick ? nick.show : cleanDescription(r.description); }
       reworded.add(m.typedId);
       continue;
     }
