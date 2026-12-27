@@ -3,6 +3,7 @@ const path = require('path');
 const ds = require('./datastore.js');
 const { DataSession, readDotEnvValue, pickDataPath } = require('./session.js');
 const { installedEnvFile } = require('./installedenv.js');
+const importrunner = require('./importrunner.js');
 
 let mainWindow = null;
 let session = null;
@@ -124,6 +125,29 @@ ipcMain.handle('load-file', async () => {
   }
   try { ds.maybeBackup(session.filePath, {}); } catch (e) { /* ignore */ }
   return { ok: true, path: session.filePath, data: res.text };
+});
+
+// ── IPC: Bank import - choose the folder with the bank files (the page says where to start; nothing is read or written here) ──
+ipcMain.handle('import-choose-folder', async (event, startIn) => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choose the folder with your bank files',
+    defaultPath: typeof startIn === 'string' && startIn ? startIn : app.getPath('downloads'),
+    properties: ['openDirectory']
+  });
+  if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
+  return { ok: true, folder: result.filePaths[0] };
+});
+
+// ── IPC: Bank import - read the bank files of that folder and run the import on the data the page sends.
+//    READ-ONLY: it never saves anything; the answer says what WOULD change (see importrunner.js) ──
+ipcMain.handle('import-run', async (event, req) => {
+  try {
+    const r = req && typeof req === 'object' ? req : {};
+    return importrunner.run({ folder: r.folder, data: r.data, decisions: r.decisions, today: r.today, cardOwed: r.cardOwed, includeData: r.includeData === true });
+  } catch (e) {
+    const msg = 'the import could not run: ' + (e && e.message ? e.message : String(e));
+    return { ok: false, errors: [msg], warnings: [], files: [], changed: false, accounts: [], open: [], log: null, balance: null, balanceLines: [], summary: 'ERROR ' + msg };
+  }
 });
 
 // ── IPC: Import old app data ──

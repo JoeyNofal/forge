@@ -62,7 +62,7 @@ for (const f of ['main.js', 'preload.js', 'session.js', 'datastore.js', 'install
 }
 check('L1 the packaged entry file is main.js and it is listed', pkg.main === 'main.js' && files.includes('main.js'));
 for (const f of files.filter(x => !x.includes('*'))) check('L1 listed file exists: ' + f, fs.existsSync(path.join(here, f)));
-check('L1 no test files or tools are packaged', !files.some(f => /\.test\.js$|^bank|^migrate|^nicknamehelp|^nicknameimport|^numbers/.test(f)));
+check('L1 no test files or tools are packaged', !files.some(f => /\.test\.js$|^bank(build|open|classify|loan|match|write|statement)|^migrate|^nicknamehelp|^nicknameimport|^numbers/.test(f)));
 
 // ---------- L1: the test chain runs this suite ----------
 check('L1 npm test runs installerconfig.test.js', /node installerconfig\.test\.js/.test(pkg.scripts.test));
