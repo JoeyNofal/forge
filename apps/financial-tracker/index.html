@@ -11,7 +11,7 @@
 <script src="bills.js"></script>
 <script src="ledger.js"></script>
 <script src="v2view.js"></script>
-<script src="nicknames.js"></script>
+<script src="nicknames.js"></script><script src="importview.js"></script>
 <script src="paycheckrec.js"></script><script src="settingscheck.js"></script>
 <style>
 /* fonts saved locally (SIL Open Font License, see vendor/fonts) so the app works with no internet */
@@ -1848,6 +1848,7 @@ Views.inputs = {
     const note = document.createElement('div'); note.id = 'txn-v2-note'; note.style.cssText = 'font-size:0.72rem;color:var(--text3);margin-top:4px';
     $('txn-date').closest('.form-group').appendChild(note);
     Views.inputs.fillTransferSelectsV2();
+    if (typeof FTImportView !== 'undefined') FTImportView.mount(App);
     ['txn-amount', 'txn-account', 'txn-date'].forEach(id => { $(id).addEventListener('input', Views.inputs.previewV2); $(id).addEventListener('change', Views.inputs.previewV2); });
     Views.inputs.previewV2();
   },
