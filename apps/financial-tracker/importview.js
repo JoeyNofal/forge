@@ -8,6 +8,27 @@
   function remembered() { try { return root.localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
   function remember(folder) { try { root.localStorage.setItem(KEY, folder); } catch (e) { /* not being able to remember is harmless */ } }
 
+  // A closed "Show the new rows" list. Everything is written as plain text.
+  function listRows(box, rows) {
+    box.textContent = '';
+    if (!rows.length) return;
+    const doc = box.ownerDocument;
+    const add = (parent, tag, text) => { const n = doc.createElement(tag); if (text !== undefined) n.textContent = text; parent.appendChild(n); return n; };
+    const det = add(box, 'details');
+    add(det, 'summary', 'Show the new rows (' + rows.length + ')').style.cursor = 'pointer';
+    const table = add(det, 'table');
+    table.style.cssText = 'width:100%;font-size:0.75rem;margin-top:8px';
+    const head = add(table, 'tr');
+    for (const h of ['Account', 'Date', 'Description', 'Amount (+ in / − out)']) add(head, 'th', h).style.textAlign = 'left';
+    for (const r of rows) {
+      const tr = add(table, 'tr');
+      add(tr, 'td', r.account);
+      add(tr, 'td', r.date);
+      add(tr, 'td', r.description + (r.transfer ? ' (transfer)' : ''));
+      add(tr, 'td', (r.amountCents < 0 ? '−' : '+') + '$' + (Math.abs(r.amountCents) / 100).toFixed(2));
+    }
+  }
+
   function mount(App) {
     const doc = root.document, api = root.electronAPI;
     const host = doc.getElementById('view-container');
@@ -19,7 +40,8 @@
       + '<button class="btn btn-secondary btn-sm" id="import-choose">Choose folder</button> '
       + '<button class="btn btn-secondary btn-sm" id="import-check">Check again</button>'
       + '<div id="import-folder" style="font-size:0.72rem;color:var(--text3);margin-top:8px"></div>'
-      + '<pre id="import-result" style="white-space:pre-wrap;font-size:0.75rem;margin-top:10px"></pre>';
+      + '<pre id="import-result" style="white-space:pre-wrap;font-size:0.75rem;margin-top:10px"></pre>'
+      + '<div id="import-new"></div>';
     host.appendChild(card);
     const el = (id) => card.querySelector('#' + id);
     let folder = remembered();
@@ -32,12 +54,16 @@
       if (!folder || !App.v2Raw) return;
       const mine = ++run;
       el('import-result').textContent = 'Checking...';
-      let text;
+      el('import-new').textContent = '';
+      let text, rows = [];
       try {
         const res = await api.importRun({ folder, data: App.v2WithExtras(App.v2Raw), today: root.FTDates.todayStr() });
+        rows = res && Array.isArray(res.newRows) ? res.newRows : [];
         text = res && typeof res.summary === 'string' && res.summary ? res.summary : 'The check gave no answer.';
       } catch (e) { text = 'The check could not run: ' + (e && e.message ? e.message : String(e)); }
-      if (mine === run && card.isConnected) el('import-result').textContent = text;
+      if (mine !== run || !card.isConnected) return;
+      el('import-result').textContent = text;
+      listRows(el('import-new'), rows);
     }
 
     el('import-choose').addEventListener('click', async () => {

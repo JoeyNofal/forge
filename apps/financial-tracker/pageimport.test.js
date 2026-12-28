@@ -78,6 +78,16 @@ async function makePage(file, opts) {
   await p.click('import-check'); await p.click('import-check');
   waiting[1]({ summary: 'NEW' }); await tick(); waiting[0]({ summary: 'OLD' }); await tick();
   check('the newest check wins', p.$('import-result').textContent === 'NEW', p.$('import-result').textContent);
+  const rows = [{ account: 'VAULT', date: '2026-12-02', description: '<b>Shop</b>', amountCents: -1250, transfer: false }, { account: 'FLEX', date: '2026-12-01', description: 'Move', amountCents: 500, transfer: true }];
+  p.api.answer = async () => ({ summary: 'S', newRows: rows });
+  await p.click('import-check');
+  const det = p.$('import-new').querySelector('details');
+  check('new rows: a closed list with the count', !!det && !det.open && det.querySelector('summary').textContent === 'Show the new rows (2)');
+  const cells = [...p.$('import-new').querySelectorAll('tr')].slice(1).map(tr => [...tr.children].map(c => c.textContent).join('|'));
+  check('new rows: account, date, description, signed amount', cells.join(' / ') === 'VAULT|2026-12-02|<b>Shop</b>|−$12.50 / FLEX|2026-12-01|Move (transfer)|+$5.00' && !p.$('import-new').querySelector('b'), cells.join(' / '));
+  p.api.answer = async () => ({ summary: 'S', newRows: [] });
+  await p.click('import-check');
+  check('no new rows: no list, and the old one is gone', p.$('import-new').innerHTML === '');
   p.go('dashboard');
   check('the card is only on the Inputs tab', !p.$('import-card'));
   check('no page errors', p.errors.length === 0, p.errors.join(' | '));

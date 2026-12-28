@@ -127,5 +127,26 @@ const snap = (x) => JSON.stringify(x);
   fs.rmSync(d, { recursive: true });
 }
 
+// ---------- the new-rows list ----------
+{
+  const d = tmpDir();
+  w(d, 'vault.csv', vaultCsv([['11/05/2026', -12.5, 'SHOP A'], ['11/07/2026', 3, 'SHOP B']].concat(fillRows)));
+  w(d, 'flex.csv', sofiCsv([['2026-11-04', -4, 'SOFI A']]));
+  const data = mk(), before = snap(data);
+  const r = R.run({ folder: d, data, today: TODAY });
+  const n = r.newRows;
+  check('newRows: one per added entry, accounts in file order, newest first', n.length === 3 && n.map((x) => x.account + ' ' + x.date).join('|') === 'vault 2026-11-07|vault 2026-11-05|flex 2026-11-04', snap(n));
+  check('newRows: description and signed cents', n[0].amountCents === 300 && n[1].amountCents === -1250 && /shop a/i.test(n[1].description) && n[0].transfer === false, snap(n));
+  check('newRows: no data in the answer and the input is untouched', r.data === undefined && snap(data) === before);
+  w(d, 'vault.csv', vaultCsv([['11/10/2026', -100, 'SoFi Bank TRANSFER']].concat(fillRows)));
+  w(d, 'flex.csv', sofiCsv([['2026-11-10', 100, 'JPMORGAN CHASE']]));
+  const t = R.run({ folder: d, data: mk(), today: TODAY }).newRows;
+  check('newRows: both halves of a new transfer are marked', t.length === 2 && t.every((x) => x.transfer === true), snap(t));
+  w(d, 'vault.csv', vaultCsv(fillRows)); fs.unlinkSync(path.join(d, 'flex.csv'));
+  check('newRows: empty when nothing is new', snap(R.run({ folder: d, data: mk(), today: TODAY }).newRows) === '[]');
+  check('newRows: empty when the import cannot run', (R.run({ folder: d, data: null, today: TODAY }).newRows || []).length === 0);
+  fs.rmSync(d, { recursive: true });
+}
+
 console.log(passed + '/' + (passed + failed) + ' passed');
 process.exit(failed ? 1 : 0);

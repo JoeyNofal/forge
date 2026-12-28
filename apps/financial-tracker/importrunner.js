@@ -32,6 +32,15 @@ function readFolder(folder, maxBytes) {
   return out;
 }
 
+// The entries an import would ADD, for the preview list: grouped in the accounts' order, newest first.
+function newRows(before, after) {
+  const had = new Set(before.transactions.filter(Boolean).map((t) => t.id));
+  const order = new Map(after.accounts.map((a, i) => [a.id, { i, name: String(a.name || a.id) }]));
+  return after.transactions.filter((t) => t && !had.has(t.id))
+    .sort((a, b) => order.get(a.accountId).i - order.get(b.accountId).i || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+    .map((t) => ({ account: order.get(t.accountId).name, date: t.date, description: String(t.description || ''), amountCents: t.amountCents, transfer: !!t.transferId }));
+}
+
 function run(o) {
   const opts = o && typeof o === 'object' ? o : {};
   const rf = readFolder(opts.folder, opts.maxBytes);
@@ -40,6 +49,7 @@ function run(o) {
   if (!rf.files.some((f) => f.status === 'found')) return fail(['none of the five bank files (vault.csv, flex.csv, funds.csv, freedom.csv, savor.csv) was found in that folder']);
   const res = P.apply(opts.data, rf.parsed, opts.decisions, { today: opts.today, cardOwed: opts.cardOwed });
   const out = Object.assign({}, res, { files: rf.files, summary: P.summarize(res) });
+  out.newRows = res.ok ? newRows(opts.data, res.data) : [];
   if (!opts.includeData) delete out.data;
   return out;
 }
