@@ -41,6 +41,18 @@ function newRows(before, after) {
     .map((t) => ({ account: order.get(t.accountId).name, date: t.date, description: String(t.description || ''), amountCents: t.amountCents, transfer: !!t.transferId }));
 }
 
+// The unclear items in plain form: your entries, the bank rows, and which row numbers fit each entry.
+function reviews(res) {
+  const name = new Map(res.data.accounts.map((a) => [a.id, String(a.name || a.id)]));
+  const plain = (e, id) => ({ account: name.get(id) || String(id), date: e.date, description: String(e.description || ''), amountCents: e.amountCents });
+  const open = new Set(res.open.map((o) => o.key));
+  return res.items.filter((it) => open.has(it.key)).map((it) => ({
+    type: it.type,
+    entries: it.typed.map((t) => Object.assign(plain(t, t.accountId), { fits: ((it.candidates.find((c) => c.typedId === t.id) || {}).rows || []).map((i) => i + 1) })),
+    rows: it.rows.map((r) => plain(r, r.accountId || it.accountIds[0])),
+  }));
+}
+
 function run(o) {
   const opts = o && typeof o === 'object' ? o : {};
   const rf = readFolder(opts.folder, opts.maxBytes);
@@ -50,6 +62,8 @@ function run(o) {
   const res = P.apply(opts.data, rf.parsed, opts.decisions, { today: opts.today, cardOwed: opts.cardOwed });
   const out = Object.assign({}, res, { files: rf.files, summary: P.summarize(res) });
   out.newRows = res.ok ? newRows(opts.data, res.data) : [];
+  out.reviews = res.ok ? reviews(res) : [];
+  delete out.items;
   if (!opts.includeData) delete out.data;
   return out;
 }

@@ -148,5 +148,22 @@ const snap = (x) => JSON.stringify(x);
   fs.rmSync(d, { recursive: true });
 }
 
+// ---------- the unclear items ----------
+{
+  const d = tmpDir();
+  const typed = (id, date, cents) => ({ id, accountId: 'vault', date, amountCents: cents, description: 'typed ' + id, type: 'transaction' });
+  const data = mk(); data.transactions.push(typed('t1', '2026-11-05', -5400), typed('t2', '2026-11-08', -2000), typed('t3', '2026-11-03', -9900));
+  w(d, 'vault.csv', vaultCsv([['11/30/2026', -8.88, 'LATE'], ['11/09/2026', -20, 'CAFE B'], ['11/08/2026', -20, 'CAFE A'], ['11/06/2026', -45, 'MARKET'], ['11/01/2026', -7.77, 'FILLER']]));
+  const r = R.run({ folder: d, data, today: TODAY }), v = r.reviews;
+  check('reviews: one of each kind', v.map((x) => x.type).sort().join() === 'ambiguous,near-miss,no-bank-row', snap(v));
+  const amb = v.find((x) => x.type === 'ambiguous'), near = v.find((x) => x.type === 'near-miss'), none = v.find((x) => x.type === 'no-bank-row');
+  check('reviews: your entry, the rows and which fit', amb.entries[0].description === 'typed t2' && amb.entries[0].amountCents === -2000 && amb.entries[0].account === 'vault' && amb.entries[0].fits.join() === '1,2' && amb.rows.length === 2 && amb.rows.every((x) => x.account === 'vault' && x.amountCents === -2000 && /^CAFE/.test(x.description)), snap(amb));
+  check('reviews: a near miss shows the bank amount', near.entries[0].fits.join() === '1' && near.rows[0].amountCents === -4500 && near.entries[0].amountCents === -5400, snap(near));
+  check('reviews: nothing at the bank has no rows', none.rows.length === 0 && none.entries[0].fits.length === 0);
+  check('reviews: the engine items are not sent to the page', r.items === undefined && r.data === undefined);
+  check('reviews: empty when the import cannot run', (R.run({ folder: d, data: null, today: TODAY }).reviews || []).length === 0);
+  fs.rmSync(d, { recursive: true });
+}
+
 console.log(passed + '/' + (passed + failed) + ' passed');
 process.exit(failed ? 1 : 0);

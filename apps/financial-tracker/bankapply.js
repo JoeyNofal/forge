@@ -170,7 +170,7 @@ function apply(data, parsed, decisions, opts) {
   const balance = BAL.check(final, parsed, { skip, cardOwed: opts.cardOwed });
   const balanceLines = BAL.lines(balance);
   balance.accounts.forEach((b, i) => { if (b.status === 'mismatch') warnings.push('balance check: ' + balanceLines[i]); });
-  return { ok: true, errors: [], warnings, data: final, changed, accounts, open, log, linked, waiting: ad.waiting, outOfRange: ad.outOfRange, balance, balanceLines };
+  return { ok: true, errors: [], warnings, data: final, changed, accounts, open, items, log, linked, waiting: ad.waiting, outOfRange: ad.outOfRange, balance, balanceLines };
 }
 
 // Counts only - never a description.
