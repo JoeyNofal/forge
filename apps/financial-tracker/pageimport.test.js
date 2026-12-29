@@ -194,6 +194,24 @@ async function makePage(file, opts) {
   p.api.answer = async () => Object.assign({}, full, { changed: false, accounts: [acc('vault', {})], balance: { accounts: [{ accountId: 'vault', status: 'mismatch' }] }, warnings: [], open: [], linked: 0, files: [] });
   await p.click('import-check');
   check('report: up to date, and a mismatch is flagged', /up to date/.test(box.firstChild.textContent) && /Does not match/.test(table()) && !/your choice/.test(box.textContent));
+  // remembered choices
+  {
+    const id = v2.transactions[0].id;
+    const file = Object.assign({}, v2, { importChoices: [{ id: 'ic-1', kind: 'keep', typedId: id }, { id: 'ic-2', kind: 'different', typedId: 'gone', rowKey: JSON.stringify(['vault', '2026-03-09', -100, '<b>cafe</b>']) }] });
+    const q = await makePage(file);
+    const det = () => q.$('import-remembered').querySelector('details');
+    const lines = () => [...det().querySelectorAll('tr')].map(tr => tr.children[0].textContent + '|' + tr.children[1].textContent);
+    check('remembered: a closed list with the count', det() && !det().open && det().querySelector('summary').textContent === 'Remembered choices (2)');
+    check('remembered: what, and about which entry, as plain text', lines()[0] === 'Keep mine, it is real|' + q.w.FTDates.fmtDate('2026-03-01') + ', +$1000.00, d' && lines()[1].includes('no longer there (bank row: ') && lines()[1].includes('<b>cafe</b>') && !det().querySelector('b'), lines().join(' / '));
+    det().querySelector('.remembered-remove').click(); await tick(); await tick();
+    const written = q.api.saved.length ? JSON.parse(q.api.saved[0]) : {};
+    check('remembered: Remove saves the file without that one only', q.api.saved.length === 1 && written.importChoices.map(c => c.id).join() === 'ic-2' && written.transactions.length === v2.transactions.length && det().querySelector('summary').textContent === 'Remembered choices (1)');
+    q.api.saveData = async () => ({ ok: false, error: 'locked' });
+    det().querySelector('.remembered-remove').click(); await tick(); await tick();
+    check('remembered: a failed save keeps it', q.App.v2Raw.importChoices.length === 1 && !det().querySelector('.remembered-remove').disabled && q.errors.length === 0);
+  }
+  check('nothing remembered: no list', p.$('import-remembered') && p.$('import-remembered').innerHTML === '');
+
   p.go('dashboard');
   check('the card is only on the Inputs tab', !p.$('import-card'));
   check('no page errors', p.errors.length === 0, p.errors.join(' | '));

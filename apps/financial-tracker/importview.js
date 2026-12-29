@@ -142,7 +142,8 @@
       + '<div id="import-action"></div>'
       + '<div id="import-unclear"></div>'
       + '<div id="import-new"></div>'
-      + '<div id="import-undo" style="margin-top:14px"></div>';
+      + '<div id="import-undo" style="margin-top:14px"></div>'
+      + '<div id="import-remembered"></div>';
     host.appendChild(card);
     const style = doc.createElement('style'); style.textContent = CSS; card.appendChild(style);
     const el = (id) => card.querySelector('#' + id);
@@ -214,6 +215,32 @@
       el('import-undo').appendChild(b);
     }
 
+    // The choices the file remembers ("keep mine", "not the same"). Removing one means you get asked again.
+    function listRemembered() {
+      const all = (Array.isArray(App.v2Raw.importChoices) ? App.v2Raw.importChoices : []).filter((c) => c && typeof c.id === 'string');
+      if (!all.length) return;
+      const add = (parent, tag, text) => { const n = doc.createElement(tag); if (text !== undefined) n.textContent = text; parent.appendChild(n); return n; };
+      const det = add(el('import-remembered'), 'details');
+      add(det, 'summary', 'Remembered choices (' + all.length + ')');
+      const table = add(det, 'table');
+      const entries = new Map((App.v2Raw.transactions || []).filter(Boolean).map((t) => [t.id, t]));
+      const WHAT = { keep: 'Keep mine, it is real', different: 'Not the same as the bank row', stale: 'Keep the old bank entry' };
+      for (const c of all) {
+        const t = entries.get(c.typedId), tr = add(table, 'tr');
+        let about = t ? day(t.date) + ', ' + money(t.amountCents) + ', ' + t.description : 'an entry that is no longer there';
+        if (c.kind === 'different') { try { const k = JSON.parse(c.rowKey); about += ' (bank row: ' + day(k[1]) + ', ' + k[3] + ')'; } catch (e) { /* an unreadable row is simply left out */ } }
+        add(tr, 'td', WHAT[c.kind] || String(c.kind));
+        add(tr, 'td', about);
+        const b = add(add(tr, 'td'), 'button', 'Remove');
+        b.className = 'btn btn-secondary btn-sm remembered-remove';
+        b.addEventListener('click', async () => {
+          b.disabled = true;
+          const raw = Object.assign({}, App.v2Raw, { importChoices: App.v2Raw.importChoices.filter((x) => !(x && x.id === c.id)) });
+          if (!await App.commitV2(raw, 'Choice removed - you will be asked again')) b.disabled = false;
+        });
+      }
+    }
+
     async function check() {
       if (!folder || !App.v2Raw) return;
       const mine = ++run;
@@ -271,6 +298,7 @@
     el('import-check').addEventListener('click', check);
     show();
     offerUndo();
+    listRemembered();
   }
 
   root.FTImportView = { mount, KEY };
