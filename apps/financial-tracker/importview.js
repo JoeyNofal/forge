@@ -40,23 +40,46 @@
 
   function closeReview(doc) { const o = doc.getElementById('import-review'); if (o) o.remove(); }
 
-  // The review window. It only SHOWS the unclear items; everything is written as plain text.
-  function openReview(doc, items) {
+  // What you can do with one of your entries. Value: '', 'merge:<row>', 'different', 'keep', 'remove'.
+  function options(it, e) {
+    const list = [['', 'Decide later']];
+    for (const n of e.fits) list.push(['merge:' + (n - 1), 'Same thing as bank row ' + n + ' (merge)']);
+    if (e.fits.length && it.type !== 'bank-changed') list.push(['different', 'Not the same as ' + (e.fits.length > 1 ? 'these rows' : 'that row')]);
+    list.push(['keep', 'Keep mine, it is real'], ['remove', 'Remove mine']);
+    return list;
+  }
+  const toDecision = (id, v) => v.startsWith('merge:') ? { typedId: id, action: 'merge', rowIndex: +v.slice(6) } : { typedId: id, action: v };
+
+  // The review window: you choose, then the PREVIEW is worked out again. Nothing is saved.
+  function openReview(doc, items, apply) {
     closeReview(doc);
     const add = (parent, tag, text, css) => { const n = doc.createElement(tag); if (text !== undefined) n.textContent = text; if (css) n.style.cssText = css; parent.appendChild(n); return n; };
     const over = add(doc.body, 'div'); over.id = 'import-review'; over.className = 'modal-overlay open';
     const box = add(over, 'div', undefined, 'max-height:85vh;overflow:auto;width:min(640px,92vw)'); box.className = 'modal';
     add(box, 'div', 'Unclear entries (' + items.length + ')').className = 'modal-title';
-    add(box, 'div', 'These are held back for now. Choosing what to do comes in the next step.', 'font-size:0.75rem;color:var(--text3)');
+    add(box, 'div', 'Choose what to do with each of your entries. This only changes the preview; nothing is saved.', 'font-size:0.75rem;color:var(--text3)');
+    const picks = [];
     items.forEach((it, i) => {
       const part = add(box, 'div', undefined, 'margin-top:16px;font-size:0.8rem'); part.className = 'review-item';
       add(part, 'strong', (i + 1) + '. ' + (WHY[it.type] || it.type));
-      for (const e of it.entries) add(part, 'div', 'Yours: ' + e.account + ', ' + e.date + ', ' + money(e.amountCents) + ', ' + e.description + (e.fits.length ? ' (could be bank row ' + e.fits.join(' or ') + ')' : ''), 'margin-top:4px');
+      for (const e of it.entries) {
+        add(part, 'div', 'Yours: ' + e.account + ', ' + e.date + ', ' + money(e.amountCents) + ', ' + e.description + (e.fits.length ? ' (could be bank row ' + e.fits.join(' or ') + ')' : ''), 'margin-top:4px');
+        const sel = add(part, 'select', undefined, 'margin-top:4px;max-width:100%'); sel.className = 'review-pick';
+        for (const [value, label] of options(it, e)) add(sel, 'option', label).value = value;
+        picks.push({ key: it.key, id: e.id, sel });
+      }
       it.rows.forEach((r, k) => add(part, 'div', 'Bank row ' + (k + 1) + ': ' + r.account + ', ' + r.date + ', ' + money(r.amountCents) + ', ' + r.description, 'margin-top:4px;color:var(--text3)'));
     });
     const actions = add(box, 'div'); actions.className = 'modal-actions';
     const close = add(actions, 'button', 'Close'); close.className = 'btn btn-secondary btn-sm'; close.id = 'import-review-close';
     close.addEventListener('click', () => closeReview(doc));
+    const use = add(actions, 'button', 'Update the preview'); use.className = 'btn btn-primary btn-sm'; use.id = 'import-review-apply';
+    use.addEventListener('click', () => {
+      const chosen = {};
+      for (const p of picks) if (p.sel.value) (chosen[p.key] = chosen[p.key] || []).push(toDecision(p.id, p.sel.value));
+      closeReview(doc);
+      apply(chosen);
+    });
   }
 
   function mount(App) {
@@ -76,6 +99,7 @@
     host.appendChild(card);
     const el = (id) => card.querySelector('#' + id);
     let folder = remembered();
+    let choices = {};   // your decisions, kept only while this card is on screen
     const show = () => {
       el('import-folder').textContent = folder ? 'Folder: ' + folder : 'No folder chosen yet.';
       el('import-check').disabled = !folder;
@@ -88,9 +112,10 @@
       el('import-new').textContent = '';
       el('import-unclear').textContent = '';
       closeReview(doc);
-      let text, rows = [], unclear = [];
+      let text, rows = [], unclear = [], failed = false;
       try {
-        const res = await api.importRun({ folder, data: App.v2WithExtras(App.v2Raw), today: root.FTDates.todayStr() });
+        const res = await api.importRun({ folder, data: App.v2WithExtras(App.v2Raw), today: root.FTDates.todayStr(), decisions: choices });
+        failed = !!res && res.ok === false;
         rows = res && Array.isArray(res.newRows) ? res.newRows : [];
         unclear = res && Array.isArray(res.reviews) ? res.reviews : [];
         text = res && typeof res.summary === 'string' && res.summary ? res.summary : 'The check gave no answer.';
@@ -102,8 +127,17 @@
         const b = doc.createElement('button');
         b.className = 'btn btn-secondary btn-sm'; b.id = 'import-open-review'; b.style.marginBottom = '8px';
         b.textContent = 'Review unclear entries (' + unclear.length + ')';
-        b.addEventListener('click', () => openReview(doc, unclear));
+        b.addEventListener('click', () => openReview(doc, unclear, (chosen) => { Object.assign(choices, chosen); check(); }));
         el('import-unclear').appendChild(b);
+      }
+      const made = Object.values(choices).reduce((n, list) => n + list.length, 0);
+      if (made) {
+        const c = doc.createElement('button');
+        c.className = 'btn btn-secondary btn-sm'; c.id = 'import-clear'; c.style.margin = '0 0 8px 6px';
+        c.textContent = 'Clear my choices (' + made + ')';
+        c.addEventListener('click', () => { choices = {}; check(); });
+        el('import-unclear').appendChild(c);
+        if (failed) el('import-result').textContent += '\nPress "Clear my choices" and choose again.';
       }
     }
 
@@ -112,7 +146,7 @@
       try { picked = await api.importChooseFolder(folder); }
       catch (e) { el('import-result').textContent = 'The folder window could not open: ' + (e && e.message ? e.message : String(e)); return; }
       if (!picked || !picked.ok || !picked.folder) return;   // cancelled
-      folder = picked.folder; remember(folder); show(); await check();
+      folder = picked.folder; choices = {}; remember(folder); show(); await check();
     });
     el('import-check').addEventListener('click', check);
     show();

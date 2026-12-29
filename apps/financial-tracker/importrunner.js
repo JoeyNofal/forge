@@ -48,7 +48,8 @@ function reviews(res) {
   const open = new Set(res.open.map((o) => o.key));
   return res.items.filter((it) => open.has(it.key)).map((it) => ({
     type: it.type,
-    entries: it.typed.map((t) => Object.assign(plain(t, t.accountId), { fits: ((it.candidates.find((c) => c.typedId === t.id) || {}).rows || []).map((i) => i + 1) })),
+    key: it.key,
+    entries: it.typed.map((t) => Object.assign(plain(t, t.accountId), { id: t.id, fits: ((it.candidates.find((c) => c.typedId === t.id) || {}).rows || []).map((i) => i + 1) })),
     rows: it.rows.map((r) => plain(r, r.accountId || it.accountIds[0])),
   }));
 }
