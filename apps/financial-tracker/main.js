@@ -140,6 +140,14 @@ ipcMain.handle('import-choose-folder', async (event, startIn) => {
 
 // ── IPC: Bank import - read the bank files of that folder and run the import on the data the page sends.
 //    READ-ONLY: it never saves anything; the answer says what WOULD change (see importrunner.js) ──
+// A fresh backup of the data file before an import, even if one was made a minute ago.
+ipcMain.handle('import-backup', async () => {
+  try {
+    const file = session && ds.maybeBackup(session.filePath, { minIntervalMs: 0 });
+    return file ? { ok: true, file: path.basename(file) } : { ok: false, error: 'there is no data file to back up' };
+  } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
+});
+
 ipcMain.handle('import-run', async (event, req) => {
   try {
     const r = req && typeof req === 'object' ? req : {};

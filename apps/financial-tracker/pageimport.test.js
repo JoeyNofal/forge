@@ -132,6 +132,41 @@ async function makePage(file, opts) {
   await p.click('import-choose');
   check('choose: another folder forgets the choices', JSON.stringify(p.api.runs[p.api.runs.length - 1].decisions) === '{}');
   check('choosing saved nothing', p.api.saved.length === 0 && !p.App.dirty);
+  // importing for real (the real runner, a made-up folder)
+  {
+    const R = require('./importrunner'), os = require('os');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ftimp-'));
+    fs.writeFileSync(path.join(dir, 'vault.csv'), 'Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\nDEBIT,03/05/2026,"SHOP",-20.00,DEBIT_CARD,980.00,,\nCREDIT,03/01/2026,"START",1000.00,ACH_CREDIT,1000.00,,\n');
+    const file = Object.assign({}, v2, { importChoices: [], importLog: [] });
+    const q = await makePage(file);
+    let order = [], backupOk = true;
+    q.api.answer = async (r) => R.run(Object.assign({}, r, { folder: dir }));
+    q.api.saveData = async (j) => { order.push('save'); q.api.saved.push(j); return { ok: true }; };
+    q.w.electronAPI.importBackup = async () => { order.push('backup'); return backupOk ? { ok: true } : { ok: false, error: 'disk full' }; };
+    await q.click('import-choose');
+    check('import: offered after a check that would change something', q.$('import-go') && q.$('import-go').textContent === 'Import', q.$('import-result').textContent);
+    await q.click('import-go');
+    check('import: the first press only asks', q.api.saved.length === 0 && order.length === 0 && /Yes, import/.test(q.$('import-go').textContent));
+    backupOk = false; await q.click('import-go'); await tick();
+    check('import: no backup, no import', q.api.saved.length === 0 && /backup failed \(disk full\)/.test(q.$('import-result').textContent));
+    backupOk = true; order = []; await q.click('import-check');
+    q.api.answer = async (r) => Object.assign(R.run(Object.assign({}, r, { folder: dir })), { summary: 'other' });
+    await q.click('import-go'); await q.click('import-go'); await tick();
+    check('import: stops if things changed since the check', q.api.saved.length === 0 && order.length === 0 && /something changed/.test(q.$('import-result').textContent));
+    q.api.answer = async (r) => R.run(Object.assign({}, r, { folder: dir }));
+    await q.click('import-check'); await q.click('import-go'); await q.click('import-go'); await tick(); await tick();
+    const written = q.api.saved.length ? JSON.parse(q.api.saved[0]) : {};
+    check('import: backup first, then one save with the new row and the undo record', order.join() === 'backup,save' && written.transactions.length === v2.transactions.length + 1 && written.importLog.length === 1 && written.schemaVersion === 2, order.join());
+    check('import: the app now holds the imported file', q.App.v2Raw.transactions.length === v2.transactions.length + 1 && q.App.v2Raw.importLog.length === 1);
+    q.App.data.importLog = []; q.App.data.importChoices = [{ stale: true }];
+    const again = q.App.v2WithExtras(q.App.v2Raw);
+    check('a stale copy on the page can never overwrite the undo record or the choices', again.importLog.length === 1 && again.importChoices.length === 0);
+    await q.click('import-check');
+    check('import: checking again finds nothing to do and offers no button', !q.$('import-go') && /nothing would change/.test(q.$('import-result').textContent), q.$('import-result').textContent);
+    check('import: no page errors', q.errors.length === 0, q.errors.join(' | '));
+    fs.rmSync(dir, { recursive: true });
+  }
+
   p.go('dashboard');
   check('the card is only on the Inputs tab', !p.$('import-card'));
   check('no page errors', p.errors.length === 0, p.errors.join(' | '));

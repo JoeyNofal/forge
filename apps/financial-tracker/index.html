@@ -824,7 +824,7 @@ const App = {
   // The v2 file as it must be written: the ledger part (accounts + transactions) comes from `raw`,
   // everything else (settings, paychecks, fixed expenses, groceries, credit scores...) from what is on screen now.
   v2WithExtras(raw) {
-    const skip = ['accounts', 'fundsSubAccounts', 'transactions', 'migrationEntries', 'schemaVersion', 'nicknames'];
+    const skip = ['accounts', 'fundsSubAccounts', 'transactions', 'migrationEntries', 'schemaVersion', 'nicknames', 'importChoices', 'importLog'];
     const out = Object.assign({}, raw);
     Object.keys(App.data || {}).forEach(k => { if (!skip.includes(k)) out[k] = JSON.parse(JSON.stringify(App.data[k])); });
     return out;

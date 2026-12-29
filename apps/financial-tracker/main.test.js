@@ -17,7 +17,7 @@ check('L1 main.js: never writes files itself (only via session/datastore)', !/wr
 check('L1 main.js: no secrets words', !/sk-ant|AIza|apiKey/i.test(mainSrc));
 check('L1 preload.js: no claudeAPI', !/claude/i.test(preSrc));
 check('L1 index.html: no claudeAPI / anthropicApiKey', !/claudeAPI|anthropicApiKey/.test(html));
-for (const ch of ['save-data', 'create-new-file', 'load-file', 'import-file', 'open-backups-folder', 'flush-done', 'open-external', 'get-app-info', 'import-choose-folder', 'import-run'])
+for (const ch of ['save-data', 'create-new-file', 'load-file', 'import-file', 'open-backups-folder', 'flush-done', 'open-external', 'get-app-info', 'import-choose-folder', 'import-run', 'import-backup'])
   check('L1 channel "' + ch + '" is the same in main.js and preload.js', mainSrc.includes("'" + ch + "'") && preSrc.includes("'" + ch + "'"));
 for (const ch of ['initial-data', 'load-problem', 'flush-request'])
   check('L1 pushed message "' + ch + '" is sent by main.js and heard by preload.js', mainSrc.includes("'" + ch + "'") && preSrc.includes("'" + ch + "'"));
@@ -98,6 +98,9 @@ const last = (c, ch) => { const m = c.sent.filter(x => x[0] === ch); return m.le
   check('L2 window opened with context isolation, no node integration', c.electron.BrowserWindow.last.opts.webPreferences.contextIsolation === true && c.electron.BrowserWindow.last.opts.webPreferences.nodeIntegration === false);
   let r = await c.ipc['save-data']({}, good(5));
   check('L2 save-data writes the file', r.ok === true && JSON.parse(fs.readFileSync(data, 'utf8')).transactions.length === 5);
+  const bdir = path.join(path.dirname(data), 'backups'), countB = () => fs.existsSync(bdir) ? fs.readdirSync(bdir).length : 0;
+  const n0 = countB(), b1 = await c.ipc['import-backup']({}); for (const t = Date.now(); Date.now() - t < 5;) { /* the next backup needs a new time stamp */ } const b2 = await c.ipc['import-backup']({});
+  check('L2 import-backup copies the data file every time, even minutes apart', b1.ok === true && b2.ok === true && countB() === n0 + 2 && fs.readFileSync(path.join(bdir, b2.file), 'utf8') === fs.readFileSync(data, 'utf8'), JSON.stringify([b1, b2, n0, countB()]));
   r = await c.ipc['save-data']({}, '');
   check('L2 save-data refuses empty text, file intact', r.ok === false && JSON.parse(fs.readFileSync(data, 'utf8')).transactions.length === 5);
   r = await c.ipc['save-data']({}, JSON.stringify({ transactions: [] }));

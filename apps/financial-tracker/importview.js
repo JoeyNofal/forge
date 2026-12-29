@@ -1,5 +1,5 @@
 // importview.js - the "Import bank files" card on the Inputs tab (v2 files only).
-// PREVIEW ONLY: it asks what an import WOULD do and shows the answer. It never saves anything.
+// It first shows what an import WOULD do. Only the Import button saves, after a fresh backup.
 'use strict';
 (function (root) {
   const KEY = 'ft.importFolder';
@@ -89,11 +89,12 @@
     const card = doc.createElement('div');
     card.className = 'card'; card.id = 'import-card'; card.style.marginTop = '16px';
     card.innerHTML = '<div class="section-title">Import bank files</div>'
-      + '<div style="font-size:0.75rem;color:var(--text3);margin:6px 0 10px">Preview only: this shows what an import would do. Nothing is saved.</div>'
+      + '<div style="font-size:0.75rem;color:var(--text3);margin:6px 0 10px">Check shows what an import would do. Nothing is saved until you press Import.</div>'
       + '<button class="btn btn-secondary btn-sm" id="import-choose">Choose folder</button> '
       + '<button class="btn btn-secondary btn-sm" id="import-check">Check again</button>'
       + '<div id="import-folder" style="font-size:0.72rem;color:var(--text3);margin-top:8px"></div>'
       + '<pre id="import-result" style="white-space:pre-wrap;font-size:0.75rem;margin-top:10px"></pre>'
+      + '<div id="import-action"></div>'
       + '<div id="import-unclear"></div>'
       + '<div id="import-new"></div>';
     host.appendChild(card);
@@ -105,16 +106,52 @@
       el('import-check').disabled = !folder;
     };
 
+    let shown = '';   // the summary on screen: an import only goes ahead if it still says the same
+    const request = () => ({ folder, data: App.v2WithExtras(App.v2Raw), today: root.FTDates.todayStr(), decisions: choices });
+
+    // The first press asks "are you sure"; the second one imports.
+    function offerImport() {
+      const b = doc.createElement('button');
+      b.className = 'btn btn-primary btn-sm'; b.id = 'import-go'; b.style.marginBottom = '8px';
+      b.textContent = 'Import';
+      let sure = false;
+      b.addEventListener('click', () => {
+        if (!sure) { sure = true; b.textContent = 'Yes, import and save now'; return; }
+        b.disabled = true; doImport();
+      });
+      el('import-action').appendChild(b);
+    }
+
+    async function doImport() {
+      const mine = ++run, seq = App.editSeq || 0;
+      const stop = (why) => { el('import-action').textContent = ''; el('import-result').textContent = why; };
+      el('import-choose').disabled = el('import-check').disabled = true;
+      try {
+        const res = await api.importRun(Object.assign(request(), { includeData: true }));
+        if (mine !== run || !card.isConnected) return;
+        if (!res || !res.ok || !res.changed || !res.data) return stop('Nothing was imported.\n' + ((res && res.summary) || ''));
+        if (res.summary !== shown) return stop('Nothing was imported: something changed since you checked. Press "Check again".');
+        const backup = await api.importBackup();
+        if (mine !== run || !card.isConnected) return;
+        if (!backup || !backup.ok) return stop('Nothing was imported: the backup failed (' + ((backup && backup.error) || 'no answer') + ').');
+        if ((App.editSeq || 0) !== seq) return stop('Nothing was imported: you changed something meanwhile. Press "Check again".');
+        if (!await App.commitV2(res.data, 'Bank files imported and saved')) stop('Nothing was imported: saving failed.');
+      } catch (e) { stop('Nothing was imported: ' + (e && e.message ? e.message : String(e))); }
+      finally { el('import-choose').disabled = false; el('import-check').disabled = !folder; }
+    }
+
     async function check() {
       if (!folder || !App.v2Raw) return;
       const mine = ++run;
       el('import-result').textContent = 'Checking...';
       el('import-new').textContent = '';
       el('import-unclear').textContent = '';
+      el('import-action').textContent = '';
       closeReview(doc);
-      let text, rows = [], unclear = [], failed = false;
+      let text, rows = [], unclear = [], failed = false, canImport = false;
       try {
-        const res = await api.importRun({ folder, data: App.v2WithExtras(App.v2Raw), today: root.FTDates.todayStr(), decisions: choices });
+        const res = await api.importRun(request());
+        canImport = !!res && res.ok === true && res.changed === true && !!api.importBackup;
         failed = !!res && res.ok === false;
         rows = res && Array.isArray(res.newRows) ? res.newRows : [];
         unclear = res && Array.isArray(res.reviews) ? res.reviews : [];
@@ -122,6 +159,8 @@
       } catch (e) { text = 'The check could not run: ' + (e && e.message ? e.message : String(e)); }
       if (mine !== run || !card.isConnected) return;
       el('import-result').textContent = text;
+      shown = text;
+      if (canImport) offerImport();
       listRows(el('import-new'), rows);
       if (unclear.length) {
         const b = doc.createElement('button');
