@@ -7,7 +7,7 @@ let passed = 0, failed = 0;
 function check(name, cond, extra) { if (cond) passed++; else { failed++; console.log('FAIL: ' + name + (extra ? '  -> ' + extra : '')); } }
 const rd = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 let html = rd('index.html');
-for (const f of ['dates.js', 'bills.js', 'ledger.js', 'v2view.js', 'nicknames.js', 'importview.js', 'settingscheck.js']) html = html.replace('<script src="' + f + '"></script>', () => '<script>' + rd(f) + '</script>');
+for (const f of ['dates.js', 'bills.js', 'ledger.js', 'v2view.js', 'nicknames.js', 'bankundo.js', 'importview.js', 'settingscheck.js']) html = html.replace('<script src="' + f + '"></script>', () => '<script>' + rd(f) + '</script>');
 html = html.replace(/<script[^>]*\bsrc=[^>]*><\/script>/g, '');
 const tick = () => new Promise(r => setImmediate(r));
 const tx = (accountId, date, amount, balance) => ({ id: accountId + date + amount, accountId, date, description: 'd', amount, balance, type: 'transaction' });
@@ -164,6 +164,17 @@ async function makePage(file, opts) {
     check('a stale copy on the page can never overwrite the undo record or the choices', again.importLog.length === 1 && again.importChoices.length === 0);
     await q.click('import-check');
     check('import: checking again finds nothing to do and offers no button', !q.$('import-go') && /nothing would change/.test(q.$('import-result').textContent), q.$('import-result').textContent);
+    // undo
+    q.go('inputs');
+    check('undo: offered with what the import added', q.$('import-undo-go') && /^Undo last import \(.*: 1 entry added\)$/.test(q.$('import-undo-go').textContent), q.$('import-undo-go') && q.$('import-undo-go').textContent);
+    order = []; q.api.saved.length = 0;
+    await q.click('import-undo-go');
+    check('undo: the first press only asks', order.length === 0 && /Yes, undo/.test(q.$('import-undo-go').textContent));
+    backupOk = false; await q.click('import-undo-go'); await tick();
+    check('undo: no backup, no undo', q.api.saved.length === 0 && /backup failed/.test(q.$('import-result').textContent) && /^Undo last import/.test(q.$('import-undo-go').textContent) && !q.$('import-undo-go').disabled);
+    backupOk = true; order = [];
+    await q.click('import-undo-go'); await q.click('import-undo-go'); await tick(); await tick();
+    check('undo: backup, one save, back to before, and no more undo', order.join() === 'backup,save' && q.App.v2Raw.transactions.length === v2.transactions.length && q.App.v2Raw.importLog.length === 0 && !q.$('import-undo-go'), order.join());
     check('import: no page errors', q.errors.length === 0, q.errors.join(' | '));
     fs.rmSync(dir, { recursive: true });
   }

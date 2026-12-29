@@ -141,7 +141,8 @@
       + '<div id="import-result" style="white-space:pre-wrap;margin-top:12px"></div>'
       + '<div id="import-action"></div>'
       + '<div id="import-unclear"></div>'
-      + '<div id="import-new"></div>';
+      + '<div id="import-new"></div>'
+      + '<div id="import-undo" style="margin-top:14px"></div>';
     host.appendChild(card);
     const style = doc.createElement('style'); style.textContent = CSS; card.appendChild(style);
     const el = (id) => card.querySelector('#' + id);
@@ -184,6 +185,33 @@
         if (!await App.commitV2(res.data, 'Bank files imported and saved')) stop('Nothing was imported: saving failed.');
       } catch (e) { stop('Nothing was imported: ' + (e && e.message ? e.message : String(e))); }
       finally { el('import-choose').disabled = false; el('import-check').disabled = !folder; }
+    }
+
+    // "Undo last import": shown whenever the file still has the record of one. Two presses, backup first.
+    function offerUndo() {
+      const last = root.FTBankUndo && api.importBackup ? root.FTBankUndo.describe(App.v2Raw) : null;
+      if (!last) return;
+      const b = doc.createElement('button');
+      b.className = 'btn btn-secondary btn-sm'; b.id = 'import-undo-go';
+      const label = 'Undo last import (' + day(last.date) + ': ' + many(last.added, 'entry', 'entries') + ' added)';
+      b.textContent = label;
+      let sure = false;
+      b.addEventListener('click', async () => {
+        if (!sure) { sure = true; b.textContent = 'Yes, undo it (renames made on those entries are lost too)'; return; }
+        b.disabled = true; run++;
+        const stop = (why) => { el('import-result').style.whiteSpace = 'pre-wrap'; el('import-result').textContent = why; el('import-action').textContent = ''; b.disabled = false; sure = false; b.textContent = label; };
+        try {
+          const res = root.FTBankUndo.undo(App.v2Raw);
+          if (!res.ok) return stop('Nothing was undone: ' + res.errors.join('; '));
+          const seq = App.editSeq || 0, raw = App.v2Raw;
+          const backup = await api.importBackup();
+          if (!card.isConnected) return;
+          if (!backup || !backup.ok) return stop('Nothing was undone: the backup failed (' + ((backup && backup.error) || 'no answer') + ').');
+          if (App.v2Raw !== raw || (App.editSeq || 0) !== seq) return stop('Nothing was undone: something changed meanwhile. Try again.');
+          if (!await App.commitV2(res.data, 'Last import undone')) stop('Nothing was undone: saving failed.');
+        } catch (e) { stop('Nothing was undone: ' + (e && e.message ? e.message : String(e))); }
+      });
+      el('import-undo').appendChild(b);
     }
 
     async function check() {
@@ -242,6 +270,7 @@
     });
     el('import-check').addEventListener('click', check);
     show();
+    offerUndo();
   }
 
   root.FTImportView = { mount, KEY };
