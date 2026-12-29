@@ -17,15 +17,15 @@
     const det = add(box, 'details');
     add(det, 'summary', 'Show the new rows (' + rows.length + ')').style.cursor = 'pointer';
     const table = add(det, 'table');
-    table.style.cssText = 'width:100%;font-size:0.75rem;margin-top:8px';
     const head = add(table, 'tr');
-    for (const h of ['Account', 'Date', 'Description', 'Amount (+ in / − out)']) add(head, 'th', h).style.textAlign = 'left';
+    for (const h of ['Account', 'Date', 'Description', 'Amount (+ in / − out)']) add(head, 'th', h);
+    head.lastChild.className = 'num';
     for (const r of rows) {
       const tr = add(table, 'tr');
       add(tr, 'td', r.account);
-      add(tr, 'td', r.date);
+      add(tr, 'td', day(r.date));
       add(tr, 'td', r.description + (r.transfer ? ' (transfer)' : ''));
-      add(tr, 'td', money(r.amountCents));
+      add(tr, 'td', money(r.amountCents)).className = 'num';
     }
   }
 
@@ -63,12 +63,12 @@
       const part = add(box, 'div', undefined, 'margin-top:16px;font-size:0.8rem'); part.className = 'review-item';
       add(part, 'strong', (i + 1) + '. ' + (WHY[it.type] || it.type));
       for (const e of it.entries) {
-        add(part, 'div', 'Yours: ' + e.account + ', ' + e.date + ', ' + money(e.amountCents) + ', ' + e.description + (e.fits.length ? ' (could be bank row ' + e.fits.join(' or ') + ')' : ''), 'margin-top:4px');
+        add(part, 'div', 'Yours: ' + e.account + ', ' + day(e.date) + ', ' + money(e.amountCents) + ', ' + e.description + (e.fits.length ? ' (could be bank row ' + e.fits.join(' or ') + ')' : ''), 'margin-top:4px');
         const sel = add(part, 'select', undefined, 'margin-top:4px;max-width:100%'); sel.className = 'review-pick';
         for (const [value, label] of options(it, e)) add(sel, 'option', label).value = value;
         picks.push({ key: it.key, id: e.id, sel });
       }
-      it.rows.forEach((r, k) => add(part, 'div', 'Bank row ' + (k + 1) + ': ' + r.account + ', ' + r.date + ', ' + money(r.amountCents) + ', ' + r.description, 'margin-top:4px;color:var(--text3)'));
+      it.rows.forEach((r, k) => add(part, 'div', 'Bank row ' + (k + 1) + ': ' + r.account + ', ' + day(r.date) + ', ' + money(r.amountCents) + ', ' + r.description, 'margin-top:4px;color:var(--text3)'));
     });
     const actions = add(box, 'div'); actions.className = 'modal-actions';
     const close = add(actions, 'button', 'Close'); close.className = 'btn btn-secondary btn-sm'; close.id = 'import-review-close';
@@ -82,6 +82,51 @@
     });
   }
 
+  const CSS = '#import-card table{width:100%;border-collapse:collapse;font-size:0.9rem;margin-top:8px}'
+    + '#import-card th,#import-card td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--border)}'
+    + '#import-card th{color:var(--text3);font-weight:500;font-size:0.78rem}'
+    + '#import-card .num{text-align:right;white-space:nowrap}'
+    + '#import-card summary{cursor:pointer;margin-top:10px;color:var(--text2)}'
+    + '.review-item{border:1px solid var(--border);border-radius:10px;padding:12px}';
+  const day = (d) => (root.FTDates && root.FTDates.fmtDate(d)) || d;
+  const many = (n, one, more) => n + ' ' + (n === 1 ? one : more);
+
+  // The plain-language answer: a headline, one row per bank account, then anything you should know.
+  function report(box, res, name) {
+    const doc = box.ownerDocument;
+    const add = (parent, tag, text, css) => { const n = doc.createElement(tag); if (text !== undefined) n.textContent = text; if (css) n.style.cssText = css; parent.appendChild(n); return n; };
+    box.textContent = '';
+    const added = res.accounts.reduce((n, a) => n + a.added, 0);
+    const open = (res.open || []).length;
+    add(box, 'div', !res.changed ? '✓ You are up to date. Nothing new to import.' : added ? many(added, 'new entry', 'new entries') + ' ready to import' : 'Some changes are ready to import', 'font-size:1.15rem;font-weight:600;margin-bottom:4px');
+    const columns = [['New', 'added'], ['Matched to yours', 'merged'], ['Updated', 'reworded'], ['Removed', 'removed'], ['Waiting for you', 'held']]
+      .filter((c) => c[1] === 'added' || res.accounts.some((a) => a[c[1]]));
+    const table = add(box, 'table'); table.id = 'import-accounts';
+    const head = add(table, 'tr');
+    add(head, 'th', 'Account');
+    for (const c of columns) add(head, 'th', c[0]).className = 'num';
+    add(head, 'th', 'Balance');
+    const checks = (res.balance && res.balance.accounts) || [];
+    for (const a of res.accounts) {
+      const tr = add(table, 'tr');
+      add(tr, 'td', name(a.accountId));
+      for (const c of columns) add(tr, 'td', String(a[c[1]])).className = 'num';
+      const b = checks.find((x) => x.accountId === a.accountId);
+      const state = !b ? ['—', 'var(--text3)'] : b.status === 'ok' ? ['✓ Matches the bank', 'var(--green)'] : b.status === 'mismatch' ? ['⚠ Does not match', 'var(--red)'] : ['Not checked yet', 'var(--text3)'];
+      add(tr, 'td', state[0], 'color:' + state[1]);
+    }
+    const note = (text, colour) => add(box, 'div', text, 'margin-top:8px;font-size:0.85rem;color:' + (colour || 'var(--text2)'));
+    for (const w of res.warnings || []) note('⚠ ' + w, 'var(--red)');
+    if (open) note(many(open, 'entry needs', 'entries need') + ' your choice. Until then, those are left alone.');
+    if (res.linked) note(many(res.linked, 'transfer', 'transfers') + ' between your accounts linked.');
+    if (res.waiting) note(many(res.waiting, 'recent entry of yours is', 'recent entries of yours are') + ' not at the bank yet.');
+    const missing = (res.files || []).filter((f) => f.status === 'missing').map((f) => f.file + '.csv');
+    if (missing.length) note('Not in this folder: ' + missing.join(', '));
+    const det = add(box, 'details'); det.id = 'import-details';
+    add(det, 'summary', 'Technical details');
+    add(det, 'pre', res.summary, 'white-space:pre-wrap;font-size:0.72rem;color:var(--text3);margin-top:6px');
+  }
+
   function mount(App) {
     const doc = root.document, api = root.electronAPI;
     const host = doc.getElementById('view-container');
@@ -93,11 +138,12 @@
       + '<button class="btn btn-secondary btn-sm" id="import-choose">Choose folder</button> '
       + '<button class="btn btn-secondary btn-sm" id="import-check">Check again</button>'
       + '<div id="import-folder" style="font-size:0.72rem;color:var(--text3);margin-top:8px"></div>'
-      + '<pre id="import-result" style="white-space:pre-wrap;font-size:0.75rem;margin-top:10px"></pre>'
+      + '<div id="import-result" style="white-space:pre-wrap;margin-top:12px"></div>'
       + '<div id="import-action"></div>'
       + '<div id="import-unclear"></div>'
       + '<div id="import-new"></div>';
     host.appendChild(card);
+    const style = doc.createElement('style'); style.textContent = CSS; card.appendChild(style);
     const el = (id) => card.querySelector('#' + id);
     let folder = remembered();
     let choices = {};   // your decisions, kept only while this card is on screen
@@ -148,9 +194,10 @@
       el('import-unclear').textContent = '';
       el('import-action').textContent = '';
       closeReview(doc);
-      let text, rows = [], unclear = [], failed = false, canImport = false;
+      let text, rows = [], unclear = [], failed = false, canImport = false, nice = null;
       try {
         const res = await api.importRun(request());
+        if (res && res.ok === true && Array.isArray(res.accounts) && res.accounts.length) nice = res;
         canImport = !!res && res.ok === true && res.changed === true && !!api.importBackup;
         failed = !!res && res.ok === false;
         rows = res && Array.isArray(res.newRows) ? res.newRows : [];
@@ -158,8 +205,14 @@
         text = res && typeof res.summary === 'string' && res.summary ? res.summary : 'The check gave no answer.';
       } catch (e) { text = 'The check could not run: ' + (e && e.message ? e.message : String(e)); }
       if (mine !== run || !card.isConnected) return;
-      el('import-result').textContent = text;
       shown = text;
+      if (nice) {
+        report(el('import-result'), nice, (id) => App.acctName(id, id));
+        el('import-result').style.whiteSpace = 'normal';
+      } else {
+        el('import-result').style.whiteSpace = 'pre-wrap';
+        el('import-result').textContent = text;
+      }
       if (canImport) offerImport();
       listRows(el('import-new'), rows);
       if (unclear.length) {

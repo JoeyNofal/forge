@@ -84,7 +84,8 @@ async function makePage(file, opts) {
   const det = p.$('import-new').querySelector('details');
   check('new rows: a closed list with the count', !!det && !det.open && det.querySelector('summary').textContent === 'Show the new rows (2)');
   const cells = [...p.$('import-new').querySelectorAll('tr')].slice(1).map(tr => [...tr.children].map(c => c.textContent).join('|'));
-  check('new rows: account, date, description, signed amount', cells.join(' / ') === 'VAULT|2026-12-02|<b>Shop</b>|−$12.50 / FLEX|2026-12-01|Move (transfer)|+$5.00' && !p.$('import-new').querySelector('b'), cells.join(' / '));
+  const d = (x) => p.w.FTDates.fmtDate(x);
+  check('new rows: account, date, description, signed amount', cells.join(' / ') === 'VAULT|' + d('2026-12-02') + '|<b>Shop</b>|−$12.50 / FLEX|' + d('2026-12-01') + '|Move (transfer)|+$5.00' && !p.$('import-new').querySelector('b'), cells.join(' / '));
   p.api.answer = async () => ({ summary: 'S', newRows: [] });
   await p.click('import-check');
   check('no new rows: no list, and the old one is gone', p.$('import-new').innerHTML === '');
@@ -96,7 +97,7 @@ async function makePage(file, opts) {
   await p.click('import-open-review');
   const win = p.$('import-review');
   check('unclear: one window', p.w.document.querySelectorAll('#import-review').length === 1 && win.classList.contains('open'));
-  check('unclear: reason, your entry and both rows, as plain text', /Several could match/.test(win.textContent) && win.textContent.includes('Yours: VAULT, 2026-12-08, −$20.00, <b>lunch</b> (could be bank row 1 or 2)') && win.textContent.includes('Bank row 2: VAULT, 2026-12-09, −$20.00, CAFE') && !win.querySelector('b'));
+  check('unclear: reason, your entry and both rows, as plain text', /Several could match/.test(win.textContent) && win.textContent.includes('Yours: VAULT, ' + p.w.FTDates.fmtDate('2026-12-08') + ', −$20.00, <b>lunch</b> (could be bank row 1 or 2)') && win.textContent.includes('Bank row 2: VAULT, ' + p.w.FTDates.fmtDate('2026-12-09') + ', −$20.00, CAFE') && !win.querySelector('b'));
   await p.click('import-review-close');
   check('unclear: Close removes the window', !p.$('import-review'));
   await p.click('import-open-review');
@@ -167,6 +168,21 @@ async function makePage(file, opts) {
     fs.rmSync(dir, { recursive: true });
   }
 
+  // the plain-language report
+  const acc = (id, o) => Object.assign({ accountId: id, added: 0, merged: 0, reworded: 0, removed: 0, held: 0 }, o);
+  const full = { ok: true, changed: true, summary: 'RAW <i>', accounts: [acc('vault', { added: 2, held: 1 }), acc('flex', { added: 1 }), acc('cc', {})],
+    balance: { accounts: [{ accountId: 'vault', status: 'skipped' }, { accountId: 'flex', status: 'ok' }] }, warnings: ['<b>careful</b>'], open: [1], linked: 2, waiting: 0, files: [{ file: 'funds', status: 'missing' }] };
+  p.api.answer = async () => full;
+  await p.click('import-check');
+  const box = p.$('import-result'), name = (id) => p.App.acctName(id, id);
+  const table = () => [...p.$('import-accounts').querySelectorAll('tr')].map(tr => [...tr.children].map(c => c.textContent).join('|')).join(' / ');
+  check('report: headline counts the new entries', box.firstChild.textContent === '3 new entries ready to import', box.firstChild.textContent);
+  check('report: one row per account, only the columns that matter', table() === 'Account|New|Waiting for you|Balance / ' + name('vault') + '|2|1|Not checked yet / ' + name('flex') + '|1|0|✓ Matches the bank / ' + name('cc') + '|0|0|—', table());
+  check('report: notes in plain words', box.textContent.includes('1 entry needs your choice') && box.textContent.includes('2 transfers between your accounts linked') && box.textContent.includes('Not in this folder: funds.csv') && box.textContent.includes('⚠ <b>careful</b>') && !box.querySelector('b') && !box.querySelector('i'));
+  check('report: the old text is tucked away, closed', !p.$('import-details').open && p.$('import-details').querySelector('pre').textContent === 'RAW <i>');
+  p.api.answer = async () => Object.assign({}, full, { changed: false, accounts: [acc('vault', {})], balance: { accounts: [{ accountId: 'vault', status: 'mismatch' }] }, warnings: [], open: [], linked: 0, files: [] });
+  await p.click('import-check');
+  check('report: up to date, and a mismatch is flagged', /up to date/.test(box.firstChild.textContent) && /Does not match/.test(table()) && !/your choice/.test(box.textContent));
   p.go('dashboard');
   check('the card is only on the Inputs tab', !p.$('import-card'));
   check('no page errors', p.errors.length === 0, p.errors.join(' | '));
