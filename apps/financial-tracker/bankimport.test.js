@@ -1,6 +1,6 @@
 // Run:  node bankimport.test.js     (from apps/financial-tracker)
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
-const I = require('./bankimport.js'), B = require('./bankcsv.js'), D = require('./bankbuild.js');
+const I = require('./bankimport.js'), B = require('./bankcsv.js'), D = require('./tests/helpers/rebuild.js');
 let passed = 0, failed = 0;
 function check(name, cond, extra) { if (cond) passed++; else { failed++; console.log('FAIL: ' + name + (extra ? '  -> ' + extra : '')); } }
 const src = fs.readFileSync(path.join(__dirname, 'bankimport.js'), 'utf8').replace(/\/\*[^]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');

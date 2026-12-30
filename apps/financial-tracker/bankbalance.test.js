@@ -1,6 +1,6 @@
 // Run:  node bankbalance.test.js     (from apps/financial-tracker)
 const fs = require('fs'), path = require('path'), os = require('os');
-const BAL = require('./bankbalance.js'), B = require('./bankcsv.js'), L = require('./ledger.js'), D = require('./bankbuild.js'), I = require('./bankimport.js');
+const BAL = require('./bankbalance.js'), B = require('./bankcsv.js'), L = require('./ledger.js'), D = require('./tests/helpers/rebuild.js'), I = require('./bankimport.js');
 let passed = 0, failed = 0;
 function check(name, cond, extra) { if (cond) passed++; else { failed++; console.log('FAIL: ' + name + (extra ? '  -> ' + extra : '')); } }
 const src = fs.readFileSync(path.join(__dirname, 'bankbalance.js'), 'utf8').replace(/\/\*[^]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');

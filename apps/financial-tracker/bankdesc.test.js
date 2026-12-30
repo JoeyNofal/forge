@@ -1,6 +1,6 @@
 // Run:  node bankdesc.test.js     (from apps/financial-tracker)
 const fs = require('fs'), path = require('path');
-const D = require('./bankdesc.js'), BB = require('./bankbuild.js');
+const D = require('./bankdesc.js'), BB = require('./tests/helpers/rebuild.js');
 let passed = 0, failed = 0;
 function check(name, cond, extra) { if (cond) passed++; else { failed++; console.log('FAIL: ' + name + (extra ? '  -> ' + extra : '')); } }
 const src = fs.readFileSync(path.join(__dirname, 'bankdesc.js'), 'utf8').replace(/\/\*[^]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
