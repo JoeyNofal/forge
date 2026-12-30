@@ -99,7 +99,8 @@ const last = (c, ch) => { const m = c.sent.filter(x => x[0] === ch); return m.le
   let r = await c.ipc['save-data']({}, good(5));
   check('L2 save-data writes the file', r.ok === true && JSON.parse(fs.readFileSync(data, 'utf8')).transactions.length === 5);
   const bdir = path.join(path.dirname(data), 'backups'), countB = () => fs.existsSync(bdir) ? fs.readdirSync(bdir).length : 0;
-  const n0 = countB(), b1 = await c.ipc['import-backup']({}); for (const t = Date.now(); Date.now() - t < 5;) { /* the next backup needs a new time stamp */ } const b2 = await c.ipc['import-backup']({});
+  const tickOn = () => { for (const t = Date.now(); Date.now() - t < 5;) { /* each backup needs its own time stamp */ } };
+  const n0 = countB(); tickOn(); const b1 = await c.ipc['import-backup']({}); tickOn(); const b2 = await c.ipc['import-backup']({});
   check('L2 import-backup copies the data file every time, even minutes apart', b1.ok === true && b2.ok === true && countB() === n0 + 2 && fs.readFileSync(path.join(bdir, b2.file), 'utf8') === fs.readFileSync(data, 'utf8'), JSON.stringify([b1, b2, n0, countB()]));
   r = await c.ipc['save-data']({}, '');
   check('L2 save-data refuses empty text, file intact', r.ok === false && JSON.parse(fs.readFileSync(data, 'utf8')).transactions.length === 5);

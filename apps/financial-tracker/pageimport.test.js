@@ -194,6 +194,28 @@ async function makePage(file, opts) {
   p.api.answer = async () => Object.assign({}, full, { changed: false, accounts: [acc('vault', {})], balance: { accounts: [{ accountId: 'vault', status: 'mismatch' }] }, warnings: [], open: [], linked: 0, files: [] });
   await p.click('import-check');
   check('report: up to date, and a mismatch is flagged', /up to date/.test(box.firstChild.textContent) && /Does not match/.test(table()) && !/your choice/.test(box.textContent));
+  // what the card app says you owe
+  {
+    const file = JSON.parse(JSON.stringify(v2));
+    for (const [id, name] of [['cc', 'FREEDOM'], ['cc2', 'SAVOR']]) if (!file.accounts.some(a => a.id === id)) file.accounts.push({ id, name, kind: 'credit_card', role: 'none', openingCents: 0, openingDate: '2026-01-01', closed: false });
+    const q = await makePage(file, { folder: 'C:\\bank' });
+    const type = async (id, v) => { const i = q.$('import-owed-' + id); i.value = v; i.dispatchEvent(new q.w.Event('change')); await tick(); await tick(); };
+    check('card boxes: one for each open card, empty', !!q.$('import-owed-cc') && !!q.$('import-owed-cc2') && q.$('import-owed-cc').value === '' && q.api.runs.length === 0);
+    await q.click('import-check');
+    check('card boxes: empty boxes send nothing', JSON.stringify(q.api.runs[0].cardOwed) === '{}');
+    await type('cc', '$1,234.50'); await type('cc2', '-7');
+    const last = q.api.runs[q.api.runs.length - 1].cardOwed;
+    check('card boxes: typing checks again, in cents', last.cc === 123450 && last.cc2 === -700, JSON.stringify(last));
+    q.api.answer = async () => ({ ok: true, changed: true, summary: 'S', accounts: [{ accountId: 'cc', added: 0 }], balance: { accounts: [{ accountId: 'cc', kind: 'card', status: 'mismatch', first: { ledgerCents: 5000, bankCents: 123450 } }] }, warnings: ['balance check: freedom (cc): the ledger says you owe $50.00 but you said $1,234.50', 'other warning'] });
+    q.w.electronAPI.importBackup = async () => ({ ok: true });
+    await q.click('import-check');
+    check('card boxes: a mismatch is explained with both amounts', q.$('import-result').textContent.includes('Copper would show $50.00 owed, you typed $1234.50') && /Does not match/.test(q.$('import-result').textContent), q.$('import-result').textContent);
+    check('card boxes: said once, other warnings stay', !/but you said/.test(q.$('import-details').previousSibling.textContent + [...q.$('import-result').children].filter(n => n.id !== 'import-details').map(n => n.textContent).join()) && q.$('import-result').textContent.includes('other warning'));
+    await type('cc', 'abc');
+    check('card boxes: text that is not an amount is refused, and Import is not offered', /Type a plain amount for /.test(q.$('import-result').textContent) && !q.$('import-go') && !('cc' in q.api.runs[q.api.runs.length - 1].cardOwed));
+    check('card boxes: nothing saved, no errors', q.api.saved.length === 0 && q.errors.length === 0, q.errors.join());
+  }
+
   // remembered choices
   {
     const id = v2.transactions[0].id;

@@ -87,6 +87,7 @@
     + '#import-card th{color:var(--text3);font-weight:500;font-size:0.78rem}'
     + '#import-card .num{text-align:right;white-space:nowrap}'
     + '#import-card summary{cursor:pointer;margin-top:10px;color:var(--text2)}'
+    + '#import-card input{background:transparent;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:7px 10px}'
     + '.review-item{border:1px solid var(--border);border-radius:10px;padding:12px}';
   const day = (d) => (root.FTDates && root.FTDates.fmtDate(d)) || d;
   const many = (n, one, more) => n + ' ' + (n === 1 ? one : more);
@@ -116,7 +117,10 @@
       add(tr, 'td', state[0], 'color:' + state[1]);
     }
     const note = (text, colour) => add(box, 'div', text, 'margin-top:8px;font-size:0.85rem;color:' + (colour || 'var(--text2)'));
-    for (const w of res.warnings || []) note('⚠ ' + w, 'var(--red)');
+    for (const b of checks) {
+      if (b.kind === 'card' && b.status === 'mismatch') note(name(b.accountId) + ': Copper would show ' + money(b.first.ledgerCents).slice(1) + ' owed, you typed ' + money(b.first.bankCents).slice(1) + '. A recent or pending charge or payment may not be in the bank file yet.', 'var(--red)');
+    }
+    for (const w of res.warnings || []) if (!/but you said/.test(w)) note('⚠ ' + w, 'var(--red)');   // card amounts are explained above
     if (open) note(many(open, 'entry needs', 'entries need') + ' your choice. Until then, those are left alone.');
     if (res.linked) note(many(res.linked, 'transfer', 'transfers') + ' between your accounts linked.');
     if (res.waiting) note(many(res.waiting, 'recent entry of yours is', 'recent entries of yours are') + ' not at the bank yet.');
@@ -138,6 +142,7 @@
       + '<button class="btn btn-secondary btn-sm" id="import-choose">Choose folder</button> '
       + '<button class="btn btn-secondary btn-sm" id="import-check">Check again</button>'
       + '<div id="import-folder" style="font-size:0.72rem;color:var(--text3);margin-top:8px"></div>'
+      + '<div id="import-cards" style="margin-top:10px"></div>'
       + '<div id="import-result" style="white-space:pre-wrap;margin-top:12px"></div>'
       + '<div id="import-action"></div>'
       + '<div id="import-unclear"></div>'
@@ -155,7 +160,31 @@
     };
 
     let shown = '';   // the summary on screen: an import only goes ahead if it still says the same
-    const request = () => ({ folder, data: App.v2WithExtras(App.v2Raw), today: root.FTDates.todayStr(), decisions: choices });
+    // Optional: what each card app says you owe right now. Blank means "don't check that card".
+    const cards = (App.v2Raw.accounts || []).filter((a) => a && (a.id === 'cc' || a.id === 'cc2') && !a.closed);
+    for (const a of cards) {
+      const label = doc.createElement('label');
+      label.style.cssText = 'display:inline-block;margin:0 14px 6px 0;font-size:0.82rem;color:var(--text2)';
+      label.textContent = a.name + ' app says you owe (optional) ';
+      const input = doc.createElement('input');
+      input.type = 'text'; input.inputMode = 'decimal'; input.className = 'form-input'; input.id = 'import-owed-' + a.id;
+      input.placeholder = '$'; input.style.cssText = 'width:120px;display:block;margin-top:4px';
+      input.addEventListener('change', () => check());
+      label.appendChild(input);
+      el('import-cards').appendChild(label);
+    }
+    // The typed amounts in cents, plus the names of any boxes that are not a plain amount.
+    function cardOwed() {
+      const owed = {}, bad = [];
+      for (const a of cards) {
+        const text = el('import-owed-' + a.id).value.replace(/[$,\s]/g, '');
+        if (!text) continue;
+        if (/^-?\d{1,9}(\.\d{1,2})?$/.test(text)) owed[a.id] = Math.round(Number(text) * 100);
+        else bad.push(a.name);
+      }
+      return { owed, bad };
+    }
+    const request = () => ({ folder, data: App.v2WithExtras(App.v2Raw), today: root.FTDates.todayStr(), decisions: choices, cardOwed: cardOwed().owed });
 
     // The first press asks "are you sure"; the second one imports.
     function offerImport() {
@@ -244,6 +273,7 @@
     async function check() {
       if (!folder || !App.v2Raw) return;
       const mine = ++run;
+      const wrong = cardOwed().bad;
       el('import-result').textContent = 'Checking...';
       el('import-new').textContent = '';
       el('import-unclear').textContent = '';
@@ -260,6 +290,10 @@
         text = res && typeof res.summary === 'string' && res.summary ? res.summary : 'The check gave no answer.';
       } catch (e) { text = 'The check could not run: ' + (e && e.message ? e.message : String(e)); }
       if (mine !== run || !card.isConnected) return;
+      if (wrong.length) {
+        el('import-result').textContent = 'Type a plain amount for ' + wrong.join(' and ') + ', like 123.45, or leave the box empty.';
+        return;
+      }
       shown = text;
       if (nice) {
         report(el('import-result'), nice, (id) => App.acctName(id, id));
