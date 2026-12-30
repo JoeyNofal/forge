@@ -4,7 +4,7 @@
 // grocery share, and the weekly car-loan payment on old (v1) files. Plus the Forecast's own grocery line.
 const fs = require('fs'), path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');
-const M = require('./migrate.js');
+const M = require('./tests/helpers/migrate.js');
 let passed = 0, failed = 0;
 function check(name, cond, extra) { if (cond) passed++; else { failed++; console.log('FAIL: ' + name + (extra ? '  -> ' + extra : '')); } }
 const near = (a, b) => Math.abs(a - b) < 1e-9;

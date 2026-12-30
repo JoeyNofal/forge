@@ -3,7 +3,7 @@
 // Everything is saved first and the screen changes only after a good save; v1 files are unchanged.
 const fs = require('fs'), path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');
-const M = require('./migrate.js'), L = require('./ledger.js');
+const M = require('./tests/helpers/migrate.js'), L = require('./ledger.js');
 let passed = 0, failed = 0;
 function check(name, cond, extra) { if (cond) passed++; else { failed++; console.log('FAIL: ' + name + (extra ? '  -> ' + extra : '')); } }
 const rd = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');

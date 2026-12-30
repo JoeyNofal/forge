@@ -18,8 +18,8 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const L = require('./ledger.js');
-const D = require('./dates.js');
+const L = require('../../ledger.js');
+const D = require('../../dates.js');
 
 const DEFS = {
   vault: { name: 'VAULT', kind: 'bank', role: 'vault' },

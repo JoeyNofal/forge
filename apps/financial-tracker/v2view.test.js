@@ -1,6 +1,6 @@
 // Run:  node v2view.test.js     (from apps/financial-tracker)
 const fs = require('fs'), path = require('path');
-const V = require('./v2view.js'), M = require('./migrate.js'), L = require('./ledger.js');
+const V = require('./v2view.js'), M = require('./tests/helpers/migrate.js'), L = require('./ledger.js');
 let passed = 0, failed = 0;
 function check(name, cond, extra) { if (cond) passed++; else { failed++; console.log('FAIL: ' + name + (extra ? '  -> ' + extra : '')); } }
 const TODAY = '2026-10-29';

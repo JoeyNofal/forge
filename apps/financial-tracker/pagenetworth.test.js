@@ -2,7 +2,7 @@
 // The REAL index.html in a simulated browser: the Net Worth card on the Dashboard (v2 files only).
 const fs = require('fs'), path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');
-const M = require('./migrate.js'), L = require('./ledger.js'), D = require('./dates.js');
+const M = require('./tests/helpers/migrate.js'), L = require('./ledger.js'), D = require('./dates.js');
 let passed = 0, failed = 0;
 function check(name, cond, extra) { if (cond) passed++; else { failed++; console.log('FAIL: ' + name + (extra ? '  -> ' + extra : '')); } }
 const rd = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
