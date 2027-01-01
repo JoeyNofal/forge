@@ -17,7 +17,7 @@ check('L1 main.js: never writes files itself (only via session/datastore)', !/wr
 check('L1 main.js: no secrets words', !/sk-ant|AIza|apiKey/i.test(mainSrc));
 check('L1 preload.js: no claudeAPI', !/claude/i.test(preSrc));
 check('L1 index.html: no claudeAPI / anthropicApiKey', !/claudeAPI|anthropicApiKey/.test(html));
-for (const ch of ['save-data', 'create-new-file', 'load-file', 'import-file', 'open-backups-folder', 'flush-done', 'open-external', 'get-app-info', 'import-choose-folder', 'import-run', 'import-backup'])
+for (const ch of ['save-data', 'create-new-file', 'load-file', 'open-backups-folder', 'flush-done', 'open-external', 'get-app-info', 'import-choose-folder', 'import-run', 'import-backup'])
   check('L1 channel "' + ch + '" is the same in main.js and preload.js', mainSrc.includes("'" + ch + "'") && preSrc.includes("'" + ch + "'"));
 for (const ch of ['initial-data', 'load-problem', 'flush-request'])
   check('L1 pushed message "' + ch + '" is sent by main.js and heard by preload.js', mainSrc.includes("'" + ch + "'") && preSrc.includes("'" + ch + "'"));
@@ -265,14 +265,6 @@ const last = (c, ch) => { const m = c.sent.filter(x => x[0] === ch); return m.le
   check('L2 problem start recovers by choosing a good file', r.ok === true && (await c.ipc['save-data']({}, good(10))).ok === true);
 
   // ---------- L2: import, external, backups folder ----------
-  c.electron._dialog = { canceled: false, filePaths: [bad] };
-  r = await c.ipc['import-file']();
-  check('L2 import-file of a corrupt file -> ok:false, no throw', r.ok === false && typeof r.error === 'string');
-  c.electron._dialog = { canceled: false, filePaths: [other] };
-  r = await c.ipc['import-file']();
-  check('L2 import-file of a good file returns its text', r.ok === true && JSON.parse(r.data).transactions.length === 10);
-  c.electron._dialog = { canceled: true, filePaths: [] };
-  check('L2 import-file cancelled', (await c.ipc['import-file']()).ok === false);
   await c.ipc['open-external']({}, 'https://example.com'); await c.ipc['open-external']({}, 'file:///C:/Windows/system32/calc.exe'); await c.ipc['open-external']({}, 'javascript:alert(1)'); await c.ipc['open-external']({}, undefined); await c.ipc['open-external']({}, { toString() { return 'https://x' } });
   check('L2 open-external opens https only', c.opened.filter(x => x.startsWith('EXT')).join('|') === 'EXT https://example.com');
   c.opened.length = 0;
@@ -313,7 +305,7 @@ const last = (c, ch) => { const m = c.sent.filter(x => x[0] === ch); return m.le
 
   // ---------- L5 extreme ----------
   c = setupCase({ envLine: 'FINANCIAL_DATA_PATH=' + data + '\n' });
-  for (const h of ['save-data', 'create-new-file', 'load-file', 'import-file', 'open-backups-folder', 'get-app-info', 'open-external']) check('L5 handler ' + h + ' registered before the window loads', typeof c.ipc[h] === 'function' || h === 'flush-done');
+  for (const h of ['save-data', 'create-new-file', 'load-file', 'open-backups-folder', 'get-app-info', 'open-external']) check('L5 handler ' + h + ' registered before the window loads', typeof c.ipc[h] === 'function' || h === 'flush-done');
   await tick(); await tick(); c.restoreEnv();
   for (const badArg of [undefined, null, 5, {}, [], '   ', 'undefined', 'null']) {
     const x = await c.ipc['save-data']({}, badArg);

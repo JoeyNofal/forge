@@ -5,7 +5,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveData: (json) => ipcRenderer.invoke('save-data', json),
   createNewFile: (json) => ipcRenderer.invoke('create-new-file', json),
   loadFile: () => ipcRenderer.invoke('load-file'),
-  importFile: () => ipcRenderer.invoke('import-file'),
   importChooseFolder: (startIn) => ipcRenderer.invoke('import-choose-folder', startIn),
   importRun: (req) => ipcRenderer.invoke('import-run', req),
   importBackup: () => ipcRenderer.invoke('import-backup'),

@@ -158,23 +158,6 @@ ipcMain.handle('import-run', async (event, req) => {
   }
 });
 
-// ── IPC: Import old app data ──
-ipcMain.handle('import-file', async () => {
-  try {
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: 'Import Old App Data',
-      filters: [{ name: 'JSON', extensions: ['json'] }],
-      properties: ['openFile']
-    });
-    if (result.canceled || !result.filePaths[0]) return { ok: false };
-    const loaded = ds.loadData(result.filePaths[0]);
-    if (loaded.status !== 'ok') return { ok: false, error: loaded.error || loaded.status };
-    return { ok: true, data: loaded.text };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-
 // ── IPC: Open the folder with the dated backups ──
 ipcMain.handle('open-backups-folder', async () => {
   if (!session || !session.filePath) return 'no data file path set';

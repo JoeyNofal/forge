@@ -492,7 +492,6 @@ body {
   <div id="sidebar-footer">
     <div id="file-status">Data: <span id="file-name-display">No file loaded</span></div>
     <button id="load-file-btn">↑ Load / Change File</button>
-    <button id="import-old-btn" style="width:100%;padding:7px;margin-top:6px;background:var(--surface2);border:1px dashed rgba(200,169,110,0.3);border-radius:var(--radius-sm);color:var(--accent);font-size:0.72rem;cursor:pointer;font-family:var(--font-body);transition:all 0.15s" title="Import data exported from the old app">⇄ Import from Old App</button>
   </div>
 </nav>
 
@@ -528,7 +527,6 @@ body {
 
 <!-- FILE INPUT -->
 <input type="file" id="file-input" accept=".json" style="display:none">
-<input type="file" id="import-old-input" accept=".json" style="display:none">
 
 <!-- MODAL -->
 <div class="modal-overlay" id="modal-overlay">
@@ -627,52 +625,6 @@ const App = {
       }
     } catch(e) {
       if (e.name !== 'AbortError') App.showToast('Failed to load file: ' + e.message, 'error');
-    }
-  },
-
-  async importOldData(fileOrNull) {
-    try {
-      let raw;
-      if (window.electronAPI) {
-        const result = await window.electronAPI.importFile();
-        if (!result.ok) return;
-        raw = JSON.parse(result.data);
-      } else {
-        // Browser: fileOrNull is a File object
-        const text = await fileOrNull.text();
-        raw = JSON.parse(text);
-      }
-
-      let parsed = raw;
-      const isLocalStorageDump = Object.keys(raw).some(k => k.startsWith('financial_tracker_'));
-      if (isLocalStorageDump) {
-        parsed = {};
-        for (const [k, v] of Object.entries(raw)) {
-          const cleanKey = k.replace('financial_tracker_', '');
-          try { parsed[cleanKey] = typeof v === 'string' ? JSON.parse(v) : v; }
-          catch(e) { parsed[cleanKey] = v; }
-        }
-      }
-      if (parsed.data) parsed = parsed.data;
-
-      const merged = App.mergeWithDefaults(parsed);
-      if (App.data.conversations.length) merged.conversations = App.data.conversations;
-      if (App.data.creditScores.length)  merged.creditScores  = App.data.creditScores;
-
-      const counts = {
-        transactions: merged.transactions.length,
-        paychecks: merged.paychecks.length,
-        expenses: merged.fixedExpenses.length,
-        groceryMonths: Object.keys(merged.groceries).length
-      };
-
-      App.data = merged;
-      App.renderCurrentView();
-      App.scheduleSave();
-      App.showToast(`Imported: ${counts.transactions} transactions, ${counts.paychecks} paychecks, ${counts.expenses} expenses, ${counts.groceryMonths} grocery months`, 'success');
-    } catch(e) {
-      console.error('Import error:', e);
-      App.showToast(`Import failed: ${e.message}`, 'error');
     }
   },
 
@@ -1172,17 +1124,6 @@ const App = {
     document.getElementById('file-input').addEventListener('change', e => {
       if (e.target.files[0]) App.loadFileFromInput(e.target.files[0]);
     });
-    document.getElementById('import-old-btn').addEventListener('click', () => {
-      if (window.electronAPI) {
-        App.importOldData(null); // Electron handles file dialog internally
-      } else {
-        document.getElementById('import-old-input').click();
-      }
-    });
-    document.getElementById('import-old-input').addEventListener('change', e => {
-      if (e.target.files[0]) App.importOldData(e.target.files[0]);
-    });
-    
     // Modal close
     document.getElementById('modal-overlay').addEventListener('click', e => {
       if (e.target === document.getElementById('modal-overlay')) App.closeModal();
