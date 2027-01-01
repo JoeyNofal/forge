@@ -19,7 +19,7 @@ def check(name, cond, detail=""):
 ROOT = os.path.abspath(".")
 src = open(os.path.join(ROOT, "agents", "asset", "asset_tools.py"), encoding="utf-8").read()
 tree = ast.parse(src)
-OLD = T._OLD_TRACKER_FILE
+OLD = ""  # there is no fallback file any more
 tmp = tempfile.mkdtemp(prefix="asset_envpath_")
 
 def env_file(text, name="x.env"):
@@ -31,7 +31,7 @@ def env_file(text, name="x.env"):
 # ---------- L1 static ----------
 check("L1 asset_tools has no load_dotenv call (it reads the .env file by name instead)", "load_dotenv(" not in src)
 check("L1 asset_tools reads the file with dotenv_values", "dotenv_values(" in src)
-check("L1 the old tracker file is only the last fallback", src.count("financial-tracker-data.json") == 1 and OLD.endswith("financial-tracker-data.json"))
+check("L1 there is no fallback to the old tracker's file", "financial-tracker-data.json" not in src and not hasattr(T, "_OLD_TRACKER_FILE"))
 check("L1 no bare except in asset_tools", not any(isinstance(n, ast.ExceptHandler) and n.type is None for n in ast.walk(tree)))
 check("L1 the module constant is set from the helper", "FINANCIAL_DATA_PATH = _configured_data_path()" in src)
 
