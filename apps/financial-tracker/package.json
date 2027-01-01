@@ -1,7 +1,7 @@
 {
   "name": "financial-tracker",
   "version": "1.0.0",
-  "description": "Vault — Personal Financial Tracker",
+  "description": "Copper — Personal Financial Tracker",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
