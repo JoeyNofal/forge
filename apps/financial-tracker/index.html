@@ -7,7 +7,7 @@
 
 <script src="vendor/chart.umd.js"></script>
 <script src="vendor/exceljs.min.js"></script>
-<script src="dates.js"></script>
+<script src="dates.js"></script><script src="core/groceries.js"></script>
 <script src="bills.js"></script>
 <script src="ledger.js"></script>
 <script src="v2view.js"></script>
@@ -963,8 +963,7 @@ const App = {
       return FTBills.monthlyTotal(App.data.fixedExpenses, FTDates.todayStr()) + avgGroceries;
     },
     avgGroceries() {
-      const vals = Object.values(App.data.groceries);
-      return vals.length ? vals.reduce((a,b)=>a+b,0)/vals.length : 0;
+      return FTGroceries.average(App.data.groceries, FTDates.todayStr());   // current month left out, Sep 2024 by days
     },
     vaultBufferTarget() {
       const m = App.calc.monthlyExpenses();
@@ -2494,7 +2493,7 @@ Views.groceries = {
     <div class="card" style="margin-bottom:20px">
       <div class="card-title">Average Monthly Groceries</div>
       <div style="font-family:var(--font-mono);font-size:2rem;color:var(--accent);margin:8px 0">${App.fmt(avg)}</div>
-      <div style="font-size:0.75rem;color:var(--text3)">Used in FLEX allowance and buffer calculations</div>
+      <div style="font-size:0.75rem;color:var(--text3)">Used in FLEX allowance and buffer calculations. This month counts once it ends.</div>
     </div>
     <div class="card">
       <div class="card-title">Monthly Totals</div>

@@ -29,5 +29,8 @@ const edited = run(make());
 edited.data.groceries['2024-10'] = 50;
 check('L5 undo leaves a number you changed since', U.undo(edited.data).data.groceries['2024-10'] === 50);
 
+const html = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'index.html'), 'utf8');
+check('L2 the screen uses this average', html.includes('<script src="core/groceries.js"></script>') && html.includes('FTGroceries.average(App.data.groceries'));
+
 console.log(`${passed}/${total} passed`);
 process.exit(passed === total ? 0 : 1);

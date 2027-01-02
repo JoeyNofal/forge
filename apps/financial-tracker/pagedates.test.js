@@ -12,7 +12,7 @@ function core(zone) {
   const raw = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
   const datesSrc = fs.readFileSync(path.join(__dirname, 'dates.js'), 'utf8');
   const billsSrc = fs.readFileSync(path.join(__dirname, 'bills.js'), 'utf8');
-  const html = raw.replace('<script src="dates.js"></script>', () => '<script>' + datesSrc + '</script>').replace('<script src="bills.js"></script>', () => '<script>' + billsSrc + '</script>').replace(/<script[^>]*\bsrc=[^>]*><\/script>/g, '');
+  const html = raw.replace('<script src="dates.js"></script>', () => '<script>' + datesSrc + '</script>').replace('<script src="core/groceries.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'core', 'groceries.js'), 'utf8') + '</script>').replace('<script src="bills.js"></script>', () => '<script>' + billsSrc + '</script>').replace(/<script[^>]*\bsrc=[^>]*><\/script>/g, '');
   const errors = []; const vc = new VirtualConsole(); vc.on('jsdomError', e => errors.push(String(e.message || e).slice(0, 200)));
   const dom = new JSDOM(html, {
     runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc, url: 'http://localhost/',
