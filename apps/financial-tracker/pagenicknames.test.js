@@ -173,6 +173,17 @@ const gt = (file, id) => file.transactions.find(t => t.id === id);
     let threw = false; try { p.Views.settings.editNickname(5); p.Views.settings.editNickname(-1); p.Views.settings.editNickname('x'); await p.Views.settings.removeNickname(9); await p.Views.settings.removeNickname(-3); } catch (e) { threw = true; }
     check('editing or removing a rule that does not exist is ignored', !threw && p.api.saved.length === 0 && p.Views.settings.nickEditing === -1); }
 
+// ---- grocery stores card ----
+  { const p = makePage(); await p.open(old); p.settings();
+    check('stores: an old v1 file has no card', !p.$('grocery-stores')); }
+  { const p = makePage(); await p.open(file0); p.settings();
+    p.$('grocery-stores').value = '  Test Mart \nab\n\nCorner <Shop>\nTest Mart';
+    p.$('grocery-stores-save').click(); await p.settle();
+    check('stores: saved tidied, short and repeated lines dropped', p.api.saved.length === 1 && JSON.stringify(p.lastSaved().groceryStores) === JSON.stringify(['Test Mart', 'Corner <Shop>']));
+    check('stores: entries are untouched', p.lastSaved().transactions.length === file0.transactions.length);
+    p.settings();
+    check('stores: shown again after saving', p.$('grocery-stores').value === 'Test Mart\nCorner <Shop>' && p.errors.length === 0, p.errors.join('|')); }
+
   console.log(passed + '/' + (passed + failed) + ' passed');
   process.exit(failed ? 1 : 0);
 })();
