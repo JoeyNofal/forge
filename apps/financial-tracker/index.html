@@ -2799,6 +2799,7 @@ Views.settings = {
     ${Views.settings.accountsCard()}
 
     ${Views.settings.nicknamesCard()}
+    ${Views.settings.groceryStoresCard()}
 
     <div class="card">
       <div class="section-header" style="margin-bottom:16px">
@@ -2983,6 +2984,22 @@ Views.settings = {
   },
   // ── Nicknames (v2 files): "when the bank text contains ___ show ___", saved inside the data file ──
   nickEditing: -1,   // position of the nickname being edited, or -1
+  groceryStoresCard() {
+    if (!App.v2Raw) return '';
+    const names = Array.isArray(App.v2Raw.groceryStores) ? App.v2Raw.groceryStores : [];
+    return `
+    <div class="card" style="margin-top:20px">
+      <div class="setting-group-title">Grocery stores</div>
+      <div class="card-subtitle">Only for entries without a card label (checking accounts). One store name per line, at least 3 letters. Counted at the next bank import.</div>
+      <textarea id="grocery-stores" rows="5" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px;margin:8px 0">${App.esc(names.join('\n'))}</textarea>
+      <button class="btn btn-secondary btn-sm" id="grocery-stores-save" onclick="Views.settings.saveGroceryStores()">Save stores</button>
+    </div>`;
+  },
+  async saveGroceryStores() {
+    const names = [...new Set(document.getElementById('grocery-stores').value.split('\n').map(s => s.trim()).filter(s => s.length >= 3))];
+    await App.commitV2(Object.assign({}, App.v2Raw, { groceryStores: names }), 'Grocery stores saved');
+  },
+
   nicknamesCard() {
     if (!App.v2Raw) return '';
     const list = Array.isArray(App.v2Raw.nicknames) ? App.v2Raw.nicknames : [];
