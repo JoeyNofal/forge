@@ -11,9 +11,9 @@ def check(name, ok):
         print("FAIL", name)
 
 
-def data(kind, opening):
+def data(kind, opening, entry=None) -> dict:
     return {"accounts": [{"id": "x", "kind": kind, "openingCents": opening}],
-            "transactions": [{"accountId": "x", "date": "2024-02-01", "amountCents": -1}]}
+            "transactions": [{"accountId": "x", "date": "2024-02-01", "amountCents": entry or (50 if kind == "bank" else -50)}]}
 
 
 def statement(problem=None):
@@ -32,6 +32,9 @@ check("L2 card rows flip sign and still join", owed["add"][0]["amountCents"] == 
 check("L5 a mismatch is reported", plan(data("bank", 900), "x", [statement()])["difference"] == 400)
 check("L5 an unproven statement stops it", plan(data("bank", 1300), "x", [statement("bad")])["problem"] is not None)
 check("L5 no statements stops it", plan(data("bank", 1300), "x", [])["problem"] is not None)
+
+edge = plan(data("bank", 1350, -1), "x", [statement()])
+check("L2 a row the bank file lacks is added", [r["text"] for r in edge["add"]] == ["a", "b"] and edge["edge"] == 1 and edge["difference"] == 0)
 
 print(f"{sum(results)}/{len(results)} passed")
 raise SystemExit(0 if all(results) else 1)
