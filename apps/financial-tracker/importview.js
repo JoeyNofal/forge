@@ -212,7 +212,9 @@
         if (mine !== run || !card.isConnected) return;
         if (!backup || !backup.ok) return stop('Nothing was imported: the backup failed (' + ((backup && backup.error) || 'no answer') + ').');
         if ((App.editSeq || 0) !== seq) return stop('Nothing was imported: you changed something meanwhile. Press "Check again".');
-        if (!await App.commitV2(res.data, 'Bank files imported and saved')) stop('Nothing was imported: saving failed.');
+        const kept = App.data.groceries;
+        if (res.data.groceries) App.data.groceries = Object.assign({}, res.data.groceries);
+        if (!await App.commitV2(res.data, 'Bank files imported and saved')) { App.data.groceries = kept; stop('Nothing was imported: saving failed.'); }
       } catch (e) { stop('Nothing was imported: ' + (e && e.message ? e.message : String(e))); }
       finally { el('import-choose').disabled = false; el('import-check').disabled = !folder; }
     }
@@ -231,14 +233,16 @@
         b.disabled = true; run++;
         const stop = (why) => { el('import-result').style.whiteSpace = 'pre-wrap'; el('import-result').textContent = why; el('import-action').textContent = ''; b.disabled = false; sure = false; b.textContent = label; };
         try {
-          const res = root.FTBankUndo.undo(App.v2Raw);
+          const res = root.FTBankUndo.undo(App.v2WithExtras(App.v2Raw));
           if (!res.ok) return stop('Nothing was undone: ' + res.errors.join('; '));
           const seq = App.editSeq || 0, raw = App.v2Raw;
           const backup = await api.importBackup();
           if (!card.isConnected) return;
           if (!backup || !backup.ok) return stop('Nothing was undone: the backup failed (' + ((backup && backup.error) || 'no answer') + ').');
           if (App.v2Raw !== raw || (App.editSeq || 0) !== seq) return stop('Nothing was undone: something changed meanwhile. Try again.');
-          if (!await App.commitV2(res.data, 'Last import undone')) stop('Nothing was undone: saving failed.');
+          const kept = App.data.groceries;
+          if (res.data.groceries) App.data.groceries = Object.assign({}, res.data.groceries);
+          if (!await App.commitV2(res.data, 'Last import undone')) { App.data.groceries = kept; stop('Nothing was undone: saving failed.'); }
         } catch (e) { stop('Nothing was undone: ' + (e && e.message ? e.message : String(e))); }
       });
       el('import-undo').appendChild(b);

@@ -138,7 +138,7 @@ async function makePage(file, opts) {
     const R = require('./importrunner'), os = require('os');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ftimp-'));
     fs.writeFileSync(path.join(dir, 'vault.csv'), 'Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\nDEBIT,03/05/2026,"SHOP",-20.00,DEBIT_CARD,980.00,,\nCREDIT,03/01/2026,"START",1000.00,ACH_CREDIT,1000.00,,\n');
-    const file = Object.assign({}, v2, { importChoices: [], importLog: [] });
+    const file = Object.assign({}, v2, { importChoices: [], importLog: [], groceries: {}, groceryStores: ['shop'] });
     const q = await makePage(file);
     let order = [], backupOk = true;
     q.api.answer = async (r) => R.run(Object.assign({}, r, { folder: dir }));
@@ -156,6 +156,7 @@ async function makePage(file, opts) {
     check('import: stops if things changed since the check', q.api.saved.length === 0 && order.length === 0 && /something changed/.test(q.$('import-result').textContent));
     q.api.answer = async (r) => R.run(Object.assign({}, r, { folder: dir }));
     await q.click('import-check'); await q.click('import-go'); await q.click('import-go'); await tick(); await tick();
+    check('groceries: the import saves the filled month', (JSON.parse(q.api.saved[q.api.saved.length - 1] || '{}').groceries || {})['2026-03'] === 20 && q.App.data.groceries['2026-03'] === 20);
     const written = q.api.saved.length ? JSON.parse(q.api.saved[0]) : {};
     check('import: backup first, then one save with the new row and the undo record', order.join() === 'backup,save' && written.transactions.length === v2.transactions.length + 1 && written.importLog.length === 1 && written.schemaVersion === 2, order.join());
     check('import: the app now holds the imported file', q.App.v2Raw.transactions.length === v2.transactions.length + 1 && q.App.v2Raw.importLog.length === 1);
@@ -175,6 +176,7 @@ async function makePage(file, opts) {
     backupOk = true; order = [];
     await q.click('import-undo-go'); await q.click('import-undo-go'); await tick(); await tick();
     check('undo: backup, one save, back to before, and no more undo', order.join() === 'backup,save' && q.App.v2Raw.transactions.length === v2.transactions.length && q.App.v2Raw.importLog.length === 0 && !q.$('import-undo-go'), order.join());
+    check('groceries: undo takes the month back out', !('2026-03' in q.App.data.groceries));
     check('import: no page errors', q.errors.length === 0, q.errors.join(' | '));
     fs.rmSync(dir, { recursive: true });
   }
