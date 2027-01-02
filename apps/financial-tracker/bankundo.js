@@ -31,6 +31,10 @@
     for (const t of log.removed) if (isObj(t) && !have.has(t.id)) out.transactions.push(clone(t));
     const choices = new Set(log.choices);
     if (Array.isArray(out.importChoices)) out.importChoices = out.importChoices.filter((c) => !(c && choices.has(c.id)));
+    for (const g of (Array.isArray(log.groceries) ? log.groceries : [])) {
+      if (!isObj(out.groceries) || out.groceries[g.month] !== g.to) continue;
+      if (g.from) out.groceries[g.month] = g.from; else delete out.groceries[g.month];
+    }
     out.importLog = out.importLog.slice(0, -1);
     const old = L.validate(data);
     const fresh = L.validate(out).filter((p) => !old.includes(p));

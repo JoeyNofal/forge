@@ -44,8 +44,8 @@ function setupCase(opts) {
   opts = opts || {};
   const base = path.join(root, 'k' + (caseN++));
   const appDir = path.join(base, 'apps', 'financial-tracker');
-  fs.mkdirSync(appDir, { recursive: true });
-  for (const f of ['main.js', 'datastore.js', 'session.js', 'installedenv.js', 'importrunner.js', 'bankapply.js', 'bankcsv.js', 'bankimport.js', 'bankadopt.js', 'bankchoices.js', 'bankchanged.js', 'bankbalance.js', 'bankdesc.js', 'banklink.js', 'ledger.js', 'nicknames.js', 'dates.js']) fs.copyFileSync(path.join(here, f), path.join(appDir, f));
+  fs.mkdirSync(path.join(appDir, 'core'), { recursive: true });
+  for (const f of ['main.js', 'datastore.js', 'session.js', 'installedenv.js', 'importrunner.js', 'bankapply.js', 'bankcsv.js', 'bankimport.js', 'bankadopt.js', 'bankchoices.js', 'bankchanged.js', 'bankbalance.js', 'bankdesc.js', 'banklink.js', 'ledger.js', 'nicknames.js', 'dates.js', 'core/groceries.js']) fs.copyFileSync(path.join(here, f), path.join(appDir, f));
   const docs = path.join(base, 'Documents'); fs.mkdirSync(docs);
   if (opts.envLine !== undefined) fs.writeFileSync(path.join(base, '.env'), opts.envLine);
   if (opts.sharedEnvLine !== undefined) { fs.mkdirSync(path.join(base, 'shared')); fs.writeFileSync(path.join(base, 'shared', '.env'), opts.sharedEnvLine); }

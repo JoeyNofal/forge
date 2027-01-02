@@ -18,7 +18,7 @@
 'use strict';
 const fs = require('fs'), path = require('path');
 const B = require('./bankcsv.js'), I = require('./bankimport.js'), A = require('./bankadopt.js'), C = require('./bankchoices.js'), CH = require('./bankchanged.js');
-const L = require('./ledger.js'), NK = require('./nicknames.js'), LK = require('./banklink.js'), BAL = require('./bankbalance.js'), { cleanDescription } = require('./bankdesc.js');
+const L = require('./ledger.js'), NK = require('./nicknames.js'), LK = require('./banklink.js'), BAL = require('./bankbalance.js'), { cleanDescription } = require('./bankdesc.js'), G = require('./core/groceries.js');
 
 const LOG_KEEP = 3;
 const dateOk = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -149,13 +149,15 @@ function apply(data, parsed, decisions, opts) {
   for (const [id, t] of origById) if (finalById.has(id) && !same(t, finalById.get(id))) touched.push(clone(t));
   const oldChoiceIds = new Set((Array.isArray(data.importChoices) ? data.importChoices : []).map((c) => c && c.id));
   const choiceIds = (Array.isArray(final.importChoices) ? final.importChoices : []).filter((c) => c && !oldChoiceIds.has(c.id)).map((c) => c.id);
-  const changed = added.length + removed.length + touched.length + choiceIds.length > 0;
+  const gro = G.merge(data.groceries, G.totalsByMonth(final.accounts, final.transactions, final.groceryStores, today));
+  const changed = added.length + removed.length + touched.length + choiceIds.length + gro.changes.length > 0;
   let log = null;
   if (!changed) final = data;
   else {
     const old = Array.isArray(final.importLog) ? final.importLog : [];
     let n = 1; for (const x of old) { const m = x && typeof x.id === 'string' ? /^imp-(\d+)$/.exec(x.id) : null; if (m && +m[1] >= n) n = +m[1] + 1; }
     log = { id: 'imp-' + n, date: today, added, touched, removed, choices: choiceIds };
+    if (gro.changes.length) { log.groceries = gro.changes; final = Object.assign({}, final, { groceries: gro.groceries }); }
     final = Object.assign({}, final, { importLog: old.concat([log]).slice(-LOG_KEEP) });
   }
 
@@ -170,7 +172,7 @@ function apply(data, parsed, decisions, opts) {
   const balance = BAL.check(final, parsed, { skip, cardOwed: opts.cardOwed });
   const balanceLines = BAL.lines(balance);
   balance.accounts.forEach((b, i) => { if (b.status === 'mismatch') warnings.push('balance check: ' + balanceLines[i]); });
-  return { ok: true, errors: [], warnings, data: final, changed, accounts, open, items, log, linked, waiting: ad.waiting, outOfRange: ad.outOfRange, balance, balanceLines };
+  return { ok: true, errors: [], warnings, data: final, changed, accounts, open, items, log, linked, waiting: ad.waiting, outOfRange: ad.outOfRange, balance, balanceLines, groceries: gro.changes };
 }
 
 // Counts only - never a description.
@@ -182,6 +184,7 @@ function summarize(res) {
   for (const a of res.accounts) L2.push(a.file + ' (' + a.accountId + '): ' + a.total + ' rows in the file - ' + a.known + ' already known, ' + a.added + ' added, ' + a.merged + ' matched to your typed entries, ' + a.reworded + ' reworded by the bank (updated), ' + a.removed + ' removed, ' + a.held + ' held back'
     + (a.pending ? ', ' + a.pending + ' pending skipped' : '') + (a.beforeStart ? ', ' + a.beforeStart + ' older than the account (set aside)' : '') + (a.vanished ? ', ' + a.vanished + ' entr' + (a.vanished === 1 ? 'y' : 'ies') + ' the file no longer lists (kept)' : ''));
   res.balance.accounts.forEach((b, i) => { if (b.status !== 'mismatch') L2.push('Balance: ' + res.balanceLines[i]); });
+  if ((res.groceries || []).length) L2.push('Grocery months filled: ' + res.groceries.length);
   L2.push('Transfers linked: ' + res.linked + '   open review items: ' + res.open.length + '   waiting (too new for a bank row): ' + res.waiting + '   outside the file dates: ' + res.outOfRange + '   ' + (res.changed ? 'the file WOULD change' : 'nothing would change'));
   return L2.join('\n');
 }
