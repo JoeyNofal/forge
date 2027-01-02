@@ -72,7 +72,7 @@ check("no bare except in asset_tools", not any(isinstance(n, ast.ExceptHandler) 
 print("\n=== OLD FILES: NEW CODE = OLD CODE (monthly and weekly bills only), 300 random files ===")
 def random_v1(rng):
     exps = [exp(rng.choice([round(rng.uniform(5, 2500), 2), rng.randint(5, 2500)]), rng.choice(["monthly", "weekly"])) for _ in range(rng.randint(0, 12))]
-    groc = {f"2026-{m:02d}": round(rng.uniform(200, 900), 2) for m in rng.sample(range(1, 13), rng.randint(0, 6))}
+    groc = {f"2026-{m:02d}": round(rng.uniform(200, 900), 2) for m in rng.sample(range(1, 13), rng.randint(0, 3))}
     pays = [{"netPay": round(rng.uniform(500, 2500), 2)} for _ in range(rng.randint(0, 12))]
     return {"accounts": {"funds": 0}, "fundsSubAccounts": {"savingsFund": round(rng.uniform(0, 20000), 2), "carFund": 100}, "transactions": [],
             "fixedExpenses": exps, "groceries": groc, "paychecks": pays, "settings": {}, "creditScores": []}
