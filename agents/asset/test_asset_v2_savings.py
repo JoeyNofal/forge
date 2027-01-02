@@ -93,7 +93,7 @@ check("savings rate and emergency fund give IDENTICAL text for old-format files 
 print("\n=== L2 HAND-WORKED NUMBERS (the tracker's monthly-cost rules) ===")
 EXPENSES = [exp(1000, "monthly"), exp(100, "weekly"), exp(100, "biweekly"), exp(300, "quarterly"), exp(120, "yearly"),
             exp(500, "monthly", endDate=d(-1)), exp(40, "monthly", startDate=d(30)), exp(77, "daily")]
-GROC = {"2026-07": 9999, "2026-08": 400, "2026-09": 500, "2026-10": 600}
+GROC = {"2026-08": 400, "2026-09": 500, "2026-10": 600, TODAY.isoformat()[:7]: 9999}
 PAYS = [{"netPay": 1000}, {"netPay": 1200}]
 V2 = adapt(v2file([acct("funds", "savings", opening=300000, name="FUNDS", role="funds"), acct("vault", opening=500000, role="vault")], EXPENSES, GROC, PAYS))
 em = run_new(V2, "get_emergency_fund_status")
@@ -108,7 +108,8 @@ em1 = run_new(v1_same, "get_emergency_fund_status"); sv1 = run_new(v1_same, "get
 check("an OLD-format file gets the same corrected bill math (biweekly, quarterly, yearly counted; finished bill skipped)", "Estimated monthly expenses: $2,299.67" in em1 and "Fixed bills:   $1,799.67" in sv1, em1 + sv1)
 check("and an old-format file still reads its savings fund from fundsSubAccounts", "Savings Fund balance:       $3,000.00" in em1)
 check("the bill that ended yesterday is not counted; the one starting in 30 days is", "$2,799.67" not in em and "$2,339.67" not in em)
-check("the last 3 months of groceries are averaged (the 9,999 month is too old)", "Groceries:     $500.00" in sv)
+check("finished months are averaged and the current month is left out", "Groceries:     $500.00" in sv)
+check("Sep 2024 counts by days", abs(T._avg_groceries({"2024-09": 70, "2024-10": 300, "2024-11": 300}) - 300) < 1e-9)
 
 print("\n=== L2 THE FUNDS ACCOUNT ===")
 def em_for(accounts, **kw):
@@ -164,8 +165,8 @@ rng = random.Random(777)
 ok = True; why = ""
 for i in range(300):
     raw, exps, groc = random_v2(rng)
-    last3 = [groc[m] for m in sorted(groc)[-3:]]
-    avg_g = sum(last3) / len(last3) if last3 else 0
+    done = [v for m, v in groc.items() if m < TODAY.isoformat()[:7]]
+    avg_g = sum(done) / len(done) if done else 0
     expect = independent_monthly(exps) + avg_g
     out = run_new(adapt(raw), "get_emergency_fund_status")
     m = re.search(r"Estimated monthly expenses: \$([\d,]+\.\d\d)", out)

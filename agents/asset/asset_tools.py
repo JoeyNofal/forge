@@ -194,11 +194,19 @@ def _notes(data: dict) -> list:
 
 
 def _avg_groceries(groceries) -> float:
-    """Average of the last 3 months of grocery spending. Months holding something that is not a number are ignored."""
+    """Same rule as Copper: every finished month, with Sep 2024 counted by days. Non-numbers are ignored."""
     if not isinstance(groceries, dict):
         return 0
-    values = [groceries[m] for m in sorted(groceries.keys())[-3:] if isinstance(groceries[m], (int, float)) and not isinstance(groceries[m], bool)]
-    return sum(values) / len(values) if values else 0
+    this_month = date.today().isoformat()[:7]
+    total, months = 0, 0
+    for month, value in groceries.items():
+        if not isinstance(month, str) or len(month) != 7 or month >= this_month:
+            continue
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not -1e12 < value < 1e12:
+            continue
+        total += value
+        months += 7 / 30 if month == "2024-09" else 1
+    return total / months if months else 0
 
 
 def _funds_account(data: dict):
